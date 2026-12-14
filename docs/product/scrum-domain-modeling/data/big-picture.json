@@ -3190,7 +3190,7 @@
       "id": "dev-command",
       "type": "command",
       "domain": "diagnostic",
-      "text": "チェックアウトから開発モードで起動する（pnpm dev）。起動中は Chrome 拡張の接続先（ネイティブホスト登録）をチェックアウトのサービスにし、終了時に元へ戻す",
+      "text": "チェックアウトから開発モードで起動する（pnpm dev）。起動中は Chrome 拡張の接続先（ネイティブホスト登録）をチェックアウトのサービスにし、終了時に元へ戻す。サービスにはチェックアウトの製品版をランタイムの版として渡し、サービスが止まったら（アプリの終了を含む）ループも終える",
       "evidence": [
         {
           "path": "apps/desktop/dev-terminal.mts",
@@ -3215,6 +3215,11 @@
         {
           "path": "apps/local-server/src/browser-provider.cts",
           "symbol": "createServiceBrowser",
+          "role": "rule"
+        },
+        {
+          "path": "packages/slack-terminal-runtime/src/installed-versions.cts",
+          "symbol": "readInstalledVersions",
           "role": "rule"
         }
       ],
@@ -3241,8 +3246,7 @@
           "symbol": "parseArgs",
           "role": "rule"
         }
-      ],
-      "changed": true
+      ]
     },
     {
       "id": "npx-bin-cache-hotspot",

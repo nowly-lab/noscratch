@@ -28,6 +28,7 @@ import { createInterface } from 'node:readline';
 import react from '@vitejs/plugin-react';
 import { createServer, transformWithOxc, type Plugin, type ViteDevServer } from 'vite';
 import { claimNativeHost, releaseNativeHost } from './dev-native-host.mts';
+import { devServiceEnv, prepareDevServiceStart, serviceExitShutdownCode } from './dev-service.mts';
 import { readProductVersion } from './product-metadata.mts';
 
 const source = import.meta.dirname;
@@ -114,7 +115,14 @@ async function stopChild(child: ChildProcess | undefined): Promise<void> {
   }
 }
 
+// The loop is shutting down (the service stopped during startup, or Ctrl-C): start nothing more.
+class LoopStopped extends Error {}
+const stillRunning = (): void => {
+  if (stopping) throw new LoopStopped();
+};
+
 function owned(command: string, args: readonly string[], options: { stdout?: (line: string) => void; env?: NodeJS.ProcessEnv } = {}): ChildProcess {
+  if (stopping) throw new LoopStopped();
   const child = spawn(command, args, { cwd: root, env: options.env ?? childEnv, stdio: ['ignore', 'pipe', 'inherit'] });
   children.add(child);
   child.on('exit', () => children.delete(child));
@@ -140,6 +148,7 @@ async function assemble(): Promise<void> {
 }
 
 function startElectron(origin: string): void {
+  if (stopping) return;
   const child = spawn(electronBinary(), [path.join(output, 'main.cjs'), ...electronArgs()], {
     cwd: root,
     env: { ...childEnv, SLACK_TERMINAL_ROOT: root, NOSCRATCH_DEV_RENDERER_URL: `${origin}/`, SLACK_TERMINAL_INSTALLED: '' },
@@ -169,23 +178,28 @@ async function startService(): Promise<void> {
     log(`stopping a service for ${profile} that this loop did not start (it may not be offline)`);
     if ((await cli('stop')) !== 0) throw new Error('could not stop the running service for the checkout profile');
   }
-  // Starting is this loop's explicit start: clear a stop marker (from the stop above or the tray's
-  // Stop). Its LaunchAgent never relaunches by itself (RunAtLoad and KeepAlive are false).
-  fs.rmSync(path.join(profile, 'service-stopped.json'), { force: true });
+  // Starting is this loop's explicit start (dev-service.mts). Its LaunchAgent never relaunches by
+  // itself (RunAtLoad and KeepAlive are false).
+  prepareDevServiceStart(profile);
+  const { version } = await readProductVersion();
+  let ready = false;
   await new Promise<void>((resolve, reject) => {
-    // The checkout has no installed browser bridge: the service runs the checkout's own (browser-provider.cts).
     const child = owned(process.execPath, [serviceCli, '--profile', profile, 'serve'], {
-      env: { ...childEnv, NOSCRATCH_DEV_BROWSER_BRIDGE: '1' },
+      env: devServiceEnv(childEnv, version),
       stdout: (line) => {
         if (line.includes('"event":"ready"')) {
           log(`service ready (pid ${String(child.pid)}, loopback only)`);
+          ready = true;
           resolve();
         }
       },
     });
     child.once('exit', (code, signal) => {
       reject(new Error(`service exited before ready (${signal ?? String(code)})`));
-      if (!stopping) log(`service exited (${signal ?? String(code)}); press Ctrl-C and run pnpm dev again`);
+      const exitCode = serviceExitShutdownCode({ ready, stopping, code });
+      if (exitCode === null) return;
+      log(`service exited (${signal ?? String(code)}), for example because the app quit; run pnpm dev (or npx -y github:nowly-lab/noscratch) again`);
+      void shutdown(exitCode);
     });
   });
 }
@@ -278,8 +292,10 @@ try {
   await run(process.execPath, [path.join(source, 'prepare-terminal.mts')]);
   await run(process.execPath, [path.join(source, 'build-terminal-extension.mts')]);
   await startService();
+  stillRunning();
   connectChrome();
   await assemble();
+  stillRunning();
   server = await createServer({
     configFile: false,
     root: source,
@@ -303,7 +319,9 @@ try {
       })
       .catch(next);
   });
+  stillRunning();
   await viteServer.listen();
+  stillRunning();
   const address = viteServer.httpServer?.address();
   if (!address || typeof address === 'string') throw new Error('Vite did not bind a loopback port');
   const origin = `http://127.0.0.1:${String(address.port)}`;
@@ -329,6 +347,11 @@ try {
   if (withElectron) startElectron(origin);
   else log('--no-electron: service, compilers, Vite and extension rebuild are running');
 } catch (error) {
-  log(error instanceof Error ? error.message : String(error));
-  await shutdown(1);
+  if (error instanceof LoopStopped) {
+    // shutdown() already ran; close a Vite server created after it.
+    await server?.close();
+  } else {
+    log(error instanceof Error ? error.message : String(error));
+    await shutdown(1);
+  }
 }
