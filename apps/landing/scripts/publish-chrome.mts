@@ -1,0 +1,11 @@
+import fs from "node:fs/promises";
+import path from "node:path";
+import {parseChromeRelease,promoteChromeRelease} from "../src/chrome.ts";
+import {createReleaseStore} from "./release-store.mts";
+if(!process.argv[2])throw Error("CHROME_RELEASE_DIRECTORY_REQUIRED");
+const directory=path.resolve(process.argv[2]);
+const raw:unknown=JSON.parse(await fs.readFile(path.join(directory,"release.json"),"utf8"));
+const release=typeof raw==="object"&&raw!==null?parseChromeRelease(raw):null;
+if(!release)throw Error("INVALID_CHROME_RELEASE");
+await promoteChromeRelease(await createReleaseStore(),release,await fs.readFile(path.join(directory,release.assets[0].name)));
+console.log(JSON.stringify({published:true,version:release.version,channel:"chrome"}));

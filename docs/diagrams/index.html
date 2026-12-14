@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>構成図</title><style>
+:root{--bg:#f7f7f9;--fg:#1d1f24;--muted:#5d6370;--card:#fff;--line:#c9ccd4;--head:#eef0f5;--accent:#5b4bdb;--rel:#6b7080;--changed:#e8590c;
+--t-worker:#3b82f6;--t-workflow:#c026d3;--t-hyperdrive:#0284c7;--t-platform:#f38020;--t-hostname:#1f8a4c;--t-tunnel:#7c3aed;--t-d1:#0ea371;--t-kv:#0891b2;--t-r2:#d97706;--t-durable-object:#7c3aed;--t-queue:#db2777;--t-db:#0ea371;--t-bucket:#d97706;--t-service:#3b82f6;--t-external:#64748b;--t-client:#475569;--t-user:#475569}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#16181d;--fg:#e6e7ea;--muted:#a0a5b1;--card:#1f2228;--line:#3a3e48;--head:#272b33;--rel:#9aa0ad}}
+:root[data-theme="dark"]{--bg:#16181d;--fg:#e6e7ea;--muted:#a0a5b1;--card:#1f2228;--line:#3a3e48;--head:#272b33;--rel:#9aa0ad}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 "Hiragino Sans",system-ui,sans-serif}
+header{padding:16px 20px 8px}h1{margin:0;font-size:20px}header p{margin:4px 0 0;color:var(--muted)}header a{color:var(--accent)}
+.board{overflow:auto;padding:0 8px 24px}svg{display:block}
+text{fill:var(--fg);font:13px "Hiragino Sans",system-ui,sans-serif}.muted{fill:var(--muted);font-size:12px}
+.ent rect.box,.node rect.box{fill:var(--card);stroke:var(--line);stroke-width:1.2}.ent rect.head{fill:var(--head)}
+.ent .name,.node .name{font-weight:600;font-size:14px}.key{font:700 10px ui-monospace,Menlo,monospace;fill:var(--accent)}
+.rel,.edge{fill:none;stroke:var(--rel);stroke-width:1.4}.elabel{fill:var(--muted);font-size:11px;paint-order:stroke;stroke:var(--bg);stroke-width:4px;stroke-linejoin:round}
+.frame{fill:none;stroke:var(--line);stroke-dasharray:6 4;stroke-width:1.4}.flabel{fill:var(--muted);font-weight:600}
+.group[data-kind] .frame{stroke-dasharray:none}
+.group[data-kind="account"] .frame,.group[data-kind="cloud"] .frame,.group[data-kind="region"] .frame{stroke:var(--muted);stroke-dasharray:7 4}
+.group[data-kind="vpc"] .frame{stroke:var(--fg);stroke-width:1.6}
+.group[data-kind="environment"] .frame,.group[data-kind="external"] .frame,.group[data-kind="other"] .frame{stroke:var(--line);stroke-dasharray:5 4}
+.group[data-kind="tier-entry"] .frame,.group[data-kind="subnet-public"] .frame{fill:rgba(31,138,76,.08);stroke:#1f8a4c}
+.group[data-kind="zone"] .frame{fill:rgba(31,138,76,.06);stroke:#1f8a4c;stroke-dasharray:4 3}
+.group[data-kind="tier-app"] .frame,.group[data-kind="subnet-private"] .frame{fill:rgba(47,111,214,.08);stroke:#2f6fd6}
+.group[data-kind="tier-data"] .frame,.group[data-kind="subnet-data"] .frame{fill:rgba(106,75,209,.08);stroke:#6a4bd1}
+.group[data-kind="network"] .frame{fill:rgba(124,58,237,.06);stroke:#7c3aed;stroke-dasharray:6 3}
+.group[data-kind="tier-entry"] .flabel,.group[data-kind="subnet-public"] .flabel,.group[data-kind="zone"] .flabel{fill:#1f8a4c}
+.group[data-kind="tier-app"] .flabel,.group[data-kind="subnet-private"] .flabel{fill:#2f6fd6}
+.group[data-kind="tier-data"] .flabel,.group[data-kind="subnet-data"] .flabel,.group[data-kind="network"] .flabel{fill:#6a4bd1}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .group[data-kind="tier-entry"] .flabel,:root:not([data-theme="light"]) .group[data-kind="subnet-public"] .flabel,:root:not([data-theme="light"]) .group[data-kind="zone"] .flabel{fill:#5fd394}:root:not([data-theme="light"]) .group[data-kind="tier-app"] .flabel,:root:not([data-theme="light"]) .group[data-kind="subnet-private"] .flabel{fill:#7fb0ff}:root:not([data-theme="light"]) .group[data-kind="tier-data"] .flabel,:root:not([data-theme="light"]) .group[data-kind="subnet-data"] .flabel,:root:not([data-theme="light"]) .group[data-kind="network"] .flabel{fill:#b6a3ff}}
+:root[data-theme="dark"] .group[data-kind="tier-entry"] .flabel,:root[data-theme="dark"] .group[data-kind="subnet-public"] .flabel,:root[data-theme="dark"] .group[data-kind="zone"] .flabel{fill:#5fd394}:root[data-theme="dark"] .group[data-kind="tier-app"] .flabel,:root[data-theme="dark"] .group[data-kind="subnet-private"] .flabel{fill:#7fb0ff}:root[data-theme="dark"] .group[data-kind="tier-data"] .flabel,:root[data-theme="dark"] .group[data-kind="subnet-data"] .flabel,:root[data-theme="dark"] .group[data-kind="network"] .flabel{fill:#b6a3ff}
+.node .bar{stroke:none}.changed rect.box{stroke:var(--changed);stroke-width:2.4}
+.col.changed text{fill:var(--changed);font-weight:600}.rel.changed,.edge.changed{stroke:var(--changed);stroke-width:2.4}
+.legend{display:flex;flex-wrap:wrap;gap:10px;padding:0 20px 8px;color:var(--muted);font-size:12px}.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:4px;vertical-align:-1px}
+.changes{margin:0 20px 8px;padding:6px 10px;border-left:3px solid var(--changed);color:var(--fg);font-size:13px;background:var(--card)}
+ul.list{list-style:none;padding:0 20px;margin:0}ul.list li{padding:10px 0;border-bottom:1px solid var(--line)}ul.list a{color:var(--accent);font-weight:600}
+</style></head>
+<body><header><h1>構成図</h1><p>1 枚</p></header><ul class="list"><li><a href="services.html">Noscratch：サービス構成</a> <span style="color:var(--muted)">ネットワーク図 · 要素 19</span></li></ul></body></html>

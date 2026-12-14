@@ -1,0 +1,4 @@
+scripts:
+  setup: |
+    set -eu
+    pnpm install --frozen-lockfile --ignore-scripts

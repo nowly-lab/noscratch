@@ -1,0 +1,44 @@
+{
+  "name": "@opentabs-dev/shared",
+  "description": "Shared types, constants, and utilities for the OpenTabs platform",
+  "keywords": [
+    "opentabs",
+    "mcp",
+    "modelcontextprotocol",
+    "ai-agent",
+    "browser",
+    "tooling/browser-build"
+  ],
+  "version": "0.0.115",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/opentabs-dev/opentabs.git",
+    "directory": "platform/shared"
+  },
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./browser-tools-catalog": {
+      "types": "./dist/generated/browser-tools-catalog.d.ts",
+      "import": "./dist/generated/browser-tools-catalog.js"
+    },
+    "./tab-group-colors": {
+      "types": "./dist/tab-group-colors.d.ts",
+      "import": "./dist/tab-group-colors.js"
+    }
+  },
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "tsc --build"
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "name": "opentabs-plugin-gmail",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "dist/index.js",
+  "dependencies": {
+    "zod": "4.6.7"
+  },
+  "opentabs": {
+    "displayName": "Gmail",
+    "description": "Account-bound reads for terminal reply drafts",
+    "urlPatterns": [
+      "https://mail.google.com/*"
+    ]
+  }
+}

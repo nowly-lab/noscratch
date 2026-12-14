@@ -1,0 +1,6 @@
+{
+  "js": [
+    "bin/noscratch-dev.mjs"
+  ],
+  "orphanTs": []
+}

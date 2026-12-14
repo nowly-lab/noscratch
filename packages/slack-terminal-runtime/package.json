@@ -1,0 +1,185 @@
+{
+  "name": "@slack-terminal/runtime",
+  "version": "0.1.0",
+  "private": true,
+  "type": "commonjs",
+  "exports": {
+    "./runtime": {
+      "types": "./src/runtime.cts",
+      "default": "./src/runtime.cjs"
+    },
+    "./sessions": {
+      "types": "./src/sessions.cts",
+      "default": "./src/sessions.cjs"
+    },
+    "./replies": {
+      "types": "./src/replies.cts",
+      "default": "./src/replies.cjs"
+    },
+    "./reply-directory": {
+      "types": "./src/reply-directory.cts",
+      "default": "./src/reply-directory.cjs"
+    },
+    "./reply-control": {
+      "types": "./src/reply-control.cts",
+      "default": "./src/reply-control.cjs"
+    },
+    "./contracts": {
+      "types": "./src/contracts.cts",
+      "default": "./src/contracts.cjs"
+    },
+    "./reply-contracts": {
+      "types": "./src/reply-contracts.cts",
+      "default": "./src/reply-contracts.cjs"
+    },
+    "./server": {
+      "types": "./src/server.cts",
+      "default": "./src/server.cjs"
+    },
+    "./extension-bridge": {
+      "types": "./src/extension-bridge.cts",
+      "default": "./src/extension-bridge.cjs"
+    },
+    "./crypto": {
+      "types": "./src/crypto.cts",
+      "default": "./src/crypto.cjs"
+    },
+    "./extension-identity": {
+      "types": "./src/extension-identity.cts",
+      "default": "./src/extension-identity.cjs"
+    },
+    "./extension-origins": {
+      "types": "./src/extension-origins.cts",
+      "default": "./src/extension-origins.cjs"
+    },
+    "./extension-discovery": {
+      "types": "./src/extension-discovery.cts",
+      "default": "./src/extension-discovery.cjs"
+    },
+    "./extension-allowlist": {
+      "types": "./src/extension-allowlist.cts",
+      "default": "./src/extension-allowlist.cjs"
+    },
+    "./codex-process": {
+      "types": "./src/codex-process.cts",
+      "default": "./src/codex-process.cjs"
+    },
+    "./codex-worker": {
+      "types": "./src/codex-worker.cts",
+      "default": "./src/codex-worker.cjs"
+    },
+    "./terminal-theme": {
+      "types": "./src/terminal-theme.cts",
+      "default": "./src/terminal-theme.cjs"
+    },
+    "./output-framer": {
+      "types": "./src/output-framer.cts",
+      "default": "./src/output-framer.cjs"
+    },
+    "./user-input": {
+      "types": "./src/user-input.cts",
+      "default": "./src/user-input.cjs"
+    },
+    "./capture-thread": {
+      "types": "./src/capture-thread.cts",
+      "default": "./src/capture-thread.cjs"
+    },
+    "./package.json": "./package.json",
+    "./types": {
+      "types": "./src/types.cts",
+      "default": "./src/types.cjs"
+    },
+    "./service-owner": {
+      "types": "./src/service-owner.cts",
+      "default": "./src/service-owner.cjs"
+    },
+    "./descriptor": {
+      "types": "./src/descriptor.cts",
+      "default": "./src/descriptor.cjs"
+    },
+    "./settings": {
+      "types": "./src/settings.cts",
+      "default": "./src/settings.cjs"
+    },
+    "./owned-children": {
+      "types": "./src/owned-children.cts",
+      "default": "./src/owned-children.cjs"
+    },
+    "./browser-supervisor": {
+      "types": "./src/browser-supervisor.cts",
+      "default": "./src/browser-supervisor.cjs"
+    },
+    "./packaged-browser": {
+      "types": "./src/packaged-browser.cts",
+      "default": "./src/packaged-browser.cjs"
+    },
+    "./bound-provider": {
+      "types": "./src/bound-provider.cts",
+      "default": "./src/bound-provider.cjs"
+    },
+    "./codex-config": {
+      "types": "./src/codex-config.cts",
+      "default": "./src/codex-config.cjs"
+    },
+    "./native-host": {
+      "types": "./src/native-host.cts",
+      "default": "./src/native-host.cjs"
+    },
+    "./bridge-client": {
+      "types": "./src/bridge-client.cts",
+      "default": "./src/bridge-client.cjs"
+    },
+    "./browser-bridge": {
+      "types": "./src/browser-bridge.cts",
+      "default": "./src/browser-bridge.cjs"
+    },
+    "./reply-preferences": {
+      "types": "./src/reply-preferences-contracts.cts",
+      "default": "./src/reply-preferences-contracts.cjs"
+    },
+    "./claude-process": {
+      "types": "./src/claude-process.cts",
+      "default": "./src/claude-process.cjs"
+    },
+    "./observability": {
+      "types": "./src/observability.cts",
+      "default": "./src/observability.cjs"
+    },
+    "./management-client": {
+      "types": "./src/management-client.cts",
+      "default": "./src/management-client.cjs"
+    },
+    "./management-mcp": {
+      "types": "./src/management-mcp.mts",
+      "default": "./src/management-mcp.mjs"
+    }
+  },
+  "scripts": {
+    "build": "node ../../tooling/typescript/emit.mts tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "node ../../tooling/typescript/emit.mts tsconfig.json && pnpm --dir ../../apps/local-server build && pnpm --dir ../../apps/desktop build && node --test tests/*.test.cjs"
+  },
+  "dependencies": {
+    "@hono/standard-validator": "0.4.0",
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "@slack-terminal/providers": "workspace:*",
+    "@standard-community/standard-json": "0.3.5",
+    "@standard-community/standard-openapi": "0.2.9",
+    "@types/json-schema": "^7.0.15",
+    "@xterm/addon-serialize": "0.13.0",
+    "@xterm/headless": "5.5.0",
+    "hono": "4.13.14",
+    "hono-openapi": "^1.3.1",
+    "node-pty": "1.1.0",
+    "openapi-types": "12.1.3",
+    "quansync": "0.2.11",
+    "tweetnacl": "1.0.3",
+    "ws": "8.18.3",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.2",
+    "@types/ws": "^8.18.1",
+    "typescript": "6.0.3"
+  }
+}

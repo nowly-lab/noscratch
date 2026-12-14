@@ -1,0 +1,9 @@
+packages:
+  - apps/*
+  - apps/browser-extension/terminal
+  - packages/*
+  - tooling/*
+autoInstallPeers: false
+overrides:
+  'tinypool@<2.1.2': 2.1.2
+  'fflate@<0.7.5': 0.7.5

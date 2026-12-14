@@ -1,0 +1,425 @@
+{
+  "schema": "context-map/v1",
+  "title": "境界と契約",
+  "checked": {
+    "revision": "bcd5dfb0a2616a2767352dfc6745ad763108d64f",
+    "date": "2026-11-08"
+  },
+  "contexts": [
+    {
+      "id": "extension",
+      "name": "Chrome 拡張",
+      "tech": "TypeScript / Chrome MV3",
+      "responsibility": "メッセージ選択、インライン端末、設定と権限の利用者境界 埋め込みターミナルは持たず、メッセージ下の状態表示だけを出す。",
+      "owns": [
+        "Chrome ストレージの権限",
+        "承認待ち",
+        "タブとドキュメントの照合"
+      ],
+      "contract": [
+        "Native Messaging",
+        "loopback WebSocket",
+        "executeRequest",
+        "x__open_composer の結果を検証し、X 公式投稿画面を新しいタブで開く"
+      ],
+      "domains": [
+        "setup",
+        "capture",
+        "permission",
+        "reply"
+      ],
+      "evidence": [
+        {
+          "path": "apps/browser-extension/terminal/worker.ts",
+          "symbol": "createPermissions",
+          "role": "rule"
+        },
+        {
+          "path": "apps/browser-extension/terminal/x-composer.ts",
+          "symbol": "openXComposer",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "runtime",
+      "name": "共有セッションサービス",
+      "tech": "Node / WebSocket / PTY",
+      "responsibility": "返信開始、操作権、出力、無操作回収と更新の排他",
+      "owns": [
+        "セッション Map",
+        "プロファイル設定",
+        "終了処理待ち"
+      ],
+      "contract": [
+        "Command / Event",
+        "createReplyManager",
+        "prepareUpdate"
+      ],
+      "domains": [
+        "reply",
+        "session",
+        "setup"
+      ],
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/sessions.cts",
+          "symbol": "createSessionManager",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "gateway",
+      "name": "固定先ツール境界",
+      "tech": "MCP / Node",
+      "responsibility": "セッション専用資格でツールを提供し、送信意図と結果を管理",
+      "owns": [
+        "キャプチャ",
+        "束縛トークン",
+        "operations.json"
+      ],
+      "contract": [
+        "catalog",
+        "dispatch",
+        "BoundTarget"
+      ],
+      "domains": [
+        "capture",
+        "send"
+      ],
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/provider-dispatch.cts",
+          "symbol": "createProviderDispatcher",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "bridge",
+      "name": "認証ブラウザーブリッジ",
+      "tech": "Node / WebSocket",
+      "responsibility": "拡張接続と接続世代を仲介する",
+      "owns": [
+        "ブリッジ世代",
+        "接続状態"
+      ],
+      "contract": [
+        "ToolClient",
+        "ProviderStatus"
+      ],
+      "domains": [
+        "connection"
+      ],
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/browser-supervisor.cts",
+          "symbol": "createBrowserSupervisor",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "providers",
+      "name": "サービス別アダプター",
+      "tech": "ブラウザー TypeScript",
+      "responsibility": "ログイン済みページで本人確認、会話取得、対応する送信を実行する。X はポストの照合・表示中ポストの読み取りと、X 自身の投稿画面を開くまで（リプライ・ポストは公式 Web Intent の URL、引用は引用ダイアログを開いて本文を入力）。",
+      "owns": [
+        "サービス別能力の定義"
+      ],
+      "contract": [
+        "11 個の公開ツール",
+        "Slack / Chatwork / Gmail / Teams は送信、X は投稿画面を開くまで",
+        "x__inspect_context / x__read_posts / x__open_composer",
+        "slack__send_files"
+      ],
+      "domains": [
+        "capture",
+        "send"
+      ],
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-providers/manifest.json",
+          "symbol": "slack__send_message",
+          "role": "rule"
+        },
+        {
+          "path": "packages/slack-terminal-providers/src/x.ts",
+          "symbol": "xPlugin",
+          "role": "source"
+        }
+      ]
+    },
+    {
+      "id": "desktop",
+      "name": "Mac アプリ",
+      "tech": "Electron / React / xterm",
+      "responsibility": "返信の主な場所。サービス別の会話一覧、ターミナル、送信確認、前面表示とメニューバーの実行中表示、元のタブを開く操作を持つ普通の窓。",
+      "owns": [
+        "画面状態",
+        "更新コントローラー"
+      ],
+      "contract": [
+        "共有サービスのクライアント",
+        "electron-updater"
+      ],
+      "domains": [
+        "session",
+        "update"
+      ],
+      "evidence": [
+        {
+          "path": "apps/desktop/terminal/App.tsx",
+          "symbol": "TerminalApp",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "local-client",
+      "name": "ローカル CLI と初期設定診断",
+      "tech": "Node CLI",
+      "responsibility": "サービス起動の入口と LLM 利用準備を提供する Claude Code 用の MCP（slack-terminal mcp）で、Mac アプリと同じ管理操作を出す。",
+      "owns": [
+        "CLI の診断結果"
+      ],
+      "contract": [
+        "checkLlmReadiness",
+        "サービス管理コマンド",
+        "slack-terminal mcp（stdio MCP）"
+      ],
+      "domains": [
+        "connection",
+        "send",
+        "session",
+        "setup"
+      ],
+      "evidence": [
+        {
+          "path": "apps/local-server/src/llm-readiness.cts",
+          "symbol": "checkLlmReadiness",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "installation",
+      "name": "サービス導入・所有権",
+      "tech": "Node / macOS LaunchAgent",
+      "responsibility": "プロファイルの共有サービスと同梱ランタイムを導入する",
+      "owns": [
+        "プロファイルロック",
+        "サービス記述子",
+        "更新障壁"
+      ],
+      "contract": [
+        "ensureService",
+        "prepareServiceUpdate"
+      ],
+      "domains": [
+        "connection",
+        "update"
+      ],
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/service-owner.cts",
+          "symbol": "ensureService",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "landing",
+      "name": "ダウンロードと更新配信",
+      "tech": "Next / Cloudflare Worker / R2",
+      "responsibility": "公開成果物とプライバシーページを提供する",
+      "owns": [
+        "版別成果物",
+        "stable マニフェスト"
+      ],
+      "contract": [
+        "GET / HEAD /releases",
+        "latest-mac.yml"
+      ],
+      "domains": [
+        "update"
+      ],
+      "evidence": [
+        {
+          "path": "apps/landing/src/releases.ts",
+          "symbol": "serveRelease",
+          "role": "rule"
+        },
+        {
+          "path": "apps/landing/src/launcher.ts",
+          "symbol": "serveRetiredLauncherPackage",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "store",
+      "name": "Chrome ウェブストア提出",
+      "tech": "Node / Chrome Web Store API v2 / Google サービスアカウント",
+      "responsibility": "製品バージョンのストア用ZIPをアップロードし審査に提出する。同じ版の二重提出と、審査中の上書きをしない。",
+      "owns": [
+        "ストア用ZIP",
+        "提出判定"
+      ],
+      "contract": [
+        "pnpm release:store [--check|--status]",
+        "publishers/{publisherId}/items/{itemId}:upload / :publish / :fetchStatus"
+      ],
+      "domains": [
+        "update"
+      ],
+      "evidence": [
+        {
+          "path": "scripts/chrome-web-store.mts",
+          "symbol": "submitToChromeWebStore",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "llm",
+      "name": "利用者の LLM",
+      "tech": "Claude Code / Codex",
+      "responsibility": "会話の読み取りと返信案の生成、明示指示に応じたツール呼び出し",
+      "owns": [
+        "CLI の認証と対話状態"
+      ],
+      "contract": [
+        "専用 MCP",
+        "端末入出力"
+      ],
+      "domains": [
+        "reply"
+      ],
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/replies.cts",
+          "symbol": "replyPrompt",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "telemetry",
+      "name": "任意の障害観測",
+      "tech": "PostHog（fetch, US）",
+      "responsibility": "固定コードに限定した障害通知を送る。開発モード（NOSCRATCH_OFFLINE=1）では何も送らない",
+      "owns": [
+        "通知制限と設定"
+      ],
+      "contract": [
+        "sanitizeEvent",
+        "createObservability",
+        "offlineMode"
+      ],
+      "domains": [
+        "diagnostic"
+      ],
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/observability.cts",
+          "symbol": "sanitizeEvent",
+          "role": "rule"
+        },
+        {
+          "path": "product-observability.json",
+          "symbol": "posthogToken",
+          "role": "rule"
+        },
+        {
+          "path": "packages/slack-terminal-runtime/src/observability.cts",
+          "symbol": "offlineMode",
+          "role": "rule"
+        }
+      ]
+    }
+  ],
+  "relations": [
+    {
+      "to": "installation",
+      "label": "Native Messaging で同一 Mac のサービスを起動・照合",
+      "from": "extension"
+    },
+    {
+      "to": "runtime",
+      "label": "認証 WebSocket で返信の開始・状態表示・前面表示の要求",
+      "from": "extension"
+    },
+    {
+      "to": "runtime",
+      "label": "管理接続で一覧・会話情報・送信待ち・前面表示・停止を扱う",
+      "from": "desktop"
+    },
+    {
+      "to": "installation",
+      "label": "サービス管理と起動",
+      "from": "local-client"
+    },
+    {
+      "to": "gateway",
+      "label": "セッション束縛と資格の生成・失効",
+      "from": "runtime"
+    },
+    {
+      "to": "gateway",
+      "label": "セッション専用 MCP の公開ツール",
+      "from": "llm"
+    },
+    {
+      "to": "bridge",
+      "label": "固定先と接続世代を指定した呼び出し",
+      "from": "gateway"
+    },
+    {
+      "to": "extension",
+      "label": "認証された接続で要求を配送",
+      "from": "bridge"
+    },
+    {
+      "to": "providers",
+      "label": "対象タブのメインワールドでアダプター実行",
+      "from": "extension"
+    },
+    {
+      "to": "llm",
+      "label": "選択した CLI の起動と端末入出力",
+      "from": "runtime"
+    },
+    {
+      "to": "installation",
+      "label": "同梱ランタイムの導入と更新許可",
+      "from": "desktop"
+    },
+    {
+      "to": "landing",
+      "label": "更新フィードと成果物の取得",
+      "from": "desktop"
+    },
+    {
+      "to": "telemetry",
+      "label": "許可済みエラーコードだけを通知",
+      "from": "runtime"
+    },
+    {
+      "from": "runtime",
+      "to": "extension",
+      "label": "元のタブを前面に出す要求（ブリッジ経由）"
+    },
+    {
+      "from": "store",
+      "to": "extension",
+      "label": "審査通過後、ストア版の拡張として利用者の Chrome に自動更新で届く"
+    },
+    {
+      "from": "local-client",
+      "to": "runtime",
+      "label": "Mac アプリと同じ管理用の鍵で、一覧・画面・入力・送信・終了・返信設定の命令を送る"
+    }
+  ]
+}

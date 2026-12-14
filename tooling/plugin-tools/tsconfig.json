@@ -1,0 +1,11 @@
+{
+  "extends": "../browser-build/tsconfig.base.json",
+  "compilerOptions": {
+    "outDir": "dist",
+    "rootDir": "src",
+    "types": ["node"]
+  },
+  "references": [{ "path": "../../packages/plugin-sdk" }, { "path": "../../packages/browser-shared" }],
+  "include": ["src"],
+  "exclude": ["src/**/*.test.ts"]
+}

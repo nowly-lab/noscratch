@@ -1,0 +1,30 @@
+[
+  {
+    "package": "@hono/standard-validator",
+    "version": "0.4.0",
+    "licenseSource": "https://raw.githubusercontent.com/honojs/middleware/d15f51b0abd2681c2095190d40f5dab9b40388a0/LICENSE",
+    "licenseRevision": "d15f51b0abd2681c2095190d40f5dab9b40388a0",
+    "file": "hono-standard-validator-LICENSE"
+  },
+  {
+    "package": "@standard-community/standard-json",
+    "version": "0.3.5",
+    "licenseSource": "https://raw.githubusercontent.com/standard-community/standard-json/def82ac3afbde8052fc9536b59c66712a99f7b00/LICENSE.md",
+    "licenseRevision": "def82ac3afbde8052fc9536b59c66712a99f7b00",
+    "file": "standard-community-standard-json-LICENSE"
+  },
+  {
+    "package": "@standard-community/standard-openapi",
+    "version": "0.2.9",
+    "licenseSource": "https://raw.githubusercontent.com/standard-community/standard-openapi/3df4d7821a8ca98646bfd1dccab2cfb330f8b16e/LICENSE.md",
+    "licenseRevision": "3df4d7821a8ca98646bfd1dccab2cfb330f8b16e",
+    "file": "standard-community-standard-openapi-LICENSE"
+  },
+  {
+    "package": "lazy-val",
+    "version": "1.0.5",
+    "licenseSource": "https://registry.npmjs.org/lazy-val/1.0.5",
+    "licenseRevision": "npm lazy-val@1.0.5 package.json metadata (MIT; no standalone license file shipped)",
+    "file": "lazy-val-package-NOTICE.json"
+  }
+]

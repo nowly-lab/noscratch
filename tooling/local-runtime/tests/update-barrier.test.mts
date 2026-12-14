@@ -1,0 +1,34 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import os from 'node:os';
+import {buildRuntime} from '../build.mts';
+import {installRuntime,restoreRuntime} from '../install.mts';
+import {get,json,serviceOwner} from './helpers.mts';
+test('verified activation releases admission; stage and failed activation retain recovery barrier', {timeout:120000},async t=>{
+ const temp=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'update-barrier-install-')));t.after(()=>fs.rm(temp,{recursive:true,force:true}));
+ const artifact=path.join(temp,'artifact'),profile=path.join(temp,'profile');await buildRuntime({out:artifact});
+ const owner=serviceOwner(artifact);
+ const options={artifact,profile,activate:true,registerHost:false,healthCheck:async()=>{},doctor:async()=>({ok:true,codexPath:'/bin/sh'}),launchAgent:{remove:async()=>{}}};
+ const original=await installRuntime(options);
+ const admitted=await owner.prepareServiceUpdate({profile});
+ assert.equal(owner.readServiceUpdate({profile})?.artifactId,get(original,'activeVersion'));
+ assert.equal((await installRuntime({...options,activate:false})).status,'staged');assert.ok(owner.readServiceUpdate({profile}));
+ await assert.rejects(installRuntime({...options,healthCheck:async()=>{throw Error('health failed');}}),/health failed/);
+ assert.equal(owner.readServiceUpdate({profile})?.updateId,admitted.updateId);
+ await assert.rejects(owner.ensureService({profile}),{code:'UPDATE_PENDING'});
+ const activated=await installRuntime(options);assert.equal(activated.status,'active');
+ assert.equal(owner.readServiceUpdate({profile}),null);
+ assert.equal(get(json(await fs.readFile(path.join(profile,'runtime-active.json'))),'artifactId'),activated.activeVersion);
+ if(activated.status!=='active')throw Error('activation staged');
+ const recovery=json(await fs.readFile(path.join(activated.backup,'recovery.json')));
+ assert.equal(get(json(String(get(recovery,'before','service-update.json','content'))),'updateId'),admitted.updateId);
+ assert.equal(get(recovery,'expected','service-update.json'),null);
+ // Reproduce interruption after barrier deletion but before commit marker deletion.
+ await fs.writeFile(path.join(profile,'runtime-installing.json'),JSON.stringify({backup:activated.backup,artifactId:activated.activeVersion}),{mode:0o600});
+ await assert.rejects(owner.ensureService({profile}),{code:'INSTALLATION_IN_PROGRESS'});
+ await restoreRuntime({artifact,profile,backup:activated.backup,launchAgent:options.launchAgent});
+ assert.equal(owner.readServiceUpdate({profile})?.updateId,admitted.updateId);
+ await assert.rejects(owner.ensureService({profile}),{code:'UPDATE_PENDING'});
+});

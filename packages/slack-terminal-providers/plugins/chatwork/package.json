@@ -1,0 +1,18 @@
+{
+  "name": "opentabs-plugin-chatwork",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "dist/index.js",
+  "dependencies": {
+    "zod": "4.6.7"
+  },
+  "opentabs": {
+    "displayName": "Chatwork",
+    "description": "Account-bound reads for terminal reply drafts",
+    "urlPatterns": [
+      "https://*.chatwork.com/*",
+      "https://chatwork.com/*"
+    ]
+  }
+}

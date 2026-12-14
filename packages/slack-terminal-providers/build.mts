@@ -1,0 +1,22 @@
+import { build } from 'esbuild';
+import { mkdir, readFile, writeFile, rm } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { z } from 'zod';
+const root = path.dirname(fileURLToPath(import.meta.url));
+// The bundled catalog is imported back at runtime; validate the shape this build relies on.
+const Plugin = z.object({ name: z.string(), tools: z.array(z.object({ name: z.string(), description: z.string(), input: z.instanceof(z.ZodType), output: z.instanceof(z.ZodType) })) });
+const Catalog = z.object({ slackPlugin: Plugin, chatworkPlugin: Plugin, gmailPlugin: Plugin, xPlugin: Plugin, teamsPlugin: Plugin });
+const Manifest = z.object({ tools: z.array(z.object({ toolName: z.string() })) });
+await mkdir(path.join(root,'dist'),{recursive:true});
+await build({entryPoints:[path.join(root,'src/browser-entry.ts')],outfile:path.join(root,'dist/adapter.js'),bundle:true,format:'iife',globalName:'SlackTerminalProviders',platform:'browser',minify:true});
+await build({stdin:{contents:`export {slackPlugin} from './src/slack.ts';export {chatworkPlugin} from './src/chatwork.ts';export {gmailPlugin} from './src/gmail.ts';export {xPlugin} from './src/x.ts';export {teamsPlugin} from './src/teams.ts';`,resolveDir:root},outfile:path.join(root,'dist/catalog.mjs'),bundle:true,platform:'node',format:'esm',packages:'external'});
+const {slackPlugin,chatworkPlugin,gmailPlugin,xPlugin,teamsPlugin}=Catalog.parse(await import('./dist/catalog.mjs?'+Date.now()));
+const tools=[slackPlugin,chatworkPlugin,gmailPlugin,xPlugin,teamsPlugin].flatMap(provider=>provider.tools.map(tool=>({name:provider.name+'__'+tool.name,description:tool.description,inputSchema:z.toJSONSchema(tool.input),outputSchema:z.toJSONSchema(tool.output)})));
+const manifest=Manifest.parse(JSON.parse(await readFile(path.join(root,'manifest.json'),'utf8')));
+if(JSON.stringify(tools.map(t=>t.name).sort())!==JSON.stringify(manifest.tools.map(t=>t.toolName).sort()))throw Error('Unclassified provider tool');
+await writeFile(path.join(root,'dist/catalog.json'),JSON.stringify({tools},null,2));
+const source=await readFile(path.join(root,'dist/adapter.js'));
+await writeFile(path.join(root,'dist/artifact.json'),JSON.stringify({protocolVersion:2,sha256:createHash('sha256').update(source).digest('hex')}));
+await rm(path.join(root,'dist/catalog.mjs'));

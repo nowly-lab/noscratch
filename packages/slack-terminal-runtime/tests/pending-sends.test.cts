@@ -1,0 +1,209 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { createPendingSends } from '../src/pending-sends.cjs';
+import { ATTACHMENT_MAX_BYTES, createAttachments, type PendingAttachment } from '../src/attachments.cjs';
+import { target } from './provider-harness.cjs';
+import type { DispatchCall, DispatchResult } from '../src/provider-dispatch.cjs';
+import type { ManagementEvent } from '../src/types.cjs';
+const call = (sessionId = 's1', text = '下書き', provider: 'slack' | 'x' = 'slack'): DispatchCall => ({
+  binding: { sessionId, target: { ...target, provider }, tabId: 7 },
+  operationId: 'llm-operation',
+  toolName: provider === 'x' ? 'x__open_composer' : 'slack__send_message',
+  arguments: { text },
+});
+function harness(result: () => Promise<DispatchResult> = async () => ({ ok: true, value: { content: [] } })) {
+  const calls: DispatchCall[] = [], events: ManagementEvent[] = [];
+  let id = 0, file = 0;
+  const attachments = createAttachments({ newId: () => 'file-' + ++file });
+  const pending = createPendingSends({
+    dispatch: c => { calls.push(c); return result(); },
+    emit: event => { events.push(event); },
+    now: () => 42,
+    newId: () => 'send-' + ++id,
+    attachments,
+  });
+  return { pending, calls, events, attachments };
+}
+test('offer returns waiting and emits pending-send', () => {
+  const h = harness();
+  const send = h.pending.offer(call(), 'slack');
+  assert.deepEqual(send, { sendId: 'send-1', sessionId: 's1', provider: 'slack', toolName: 'slack__send_message', text: '下書き', maxLength: 40000, state: 'waiting', createdAt: 42, attachments: [], maxAttachments: 10, maxAttachmentBytes: ATTACHMENT_MAX_BYTES });
+  assert.deepEqual(h.events, [{ type: 'pending-send', sessionId: 's1', send }]);
+  assert.deepEqual(h.pending.list(), [send]);
+  assert.equal(h.pending.offer(call('s2', 'x', 'x'), 'x')?.maxLength, 4000);
+});
+test('a second offer in the same session replaces the first', async () => {
+  const h = harness();
+  const first = h.pending.offer(call('s1', 'one'), 'slack');
+  const second = h.pending.offer(call('s1', 'two'), 'slack');
+  assert.notEqual(first?.sendId, second?.sendId);
+  assert.deepEqual(h.pending.list().map(send => send.text), ['two']);
+  assert.deepEqual(await h.pending.confirm('s1', first?.sendId ?? '', 'one'), { ok: false, code: 'NOT_FOUND' });
+  assert.equal(h.calls.length, 0);
+});
+test('confirm dispatches once with edited text', async () => {
+  const h = harness();
+  const send = h.pending.offer(call(), 'slack');
+  const result = await h.pending.confirm('s1', send?.sendId ?? '', '直した本文');
+  assert.equal(result.ok, true);
+  assert.equal(h.calls.length, 1);
+  assert.equal(h.calls[0]?.arguments.text, '直した本文');
+  assert.equal(h.calls[0]?.operationId, send?.sendId);
+  assert.deepEqual(h.pending.list(), []);
+  assert.deepEqual(h.events.slice(-2), [
+    { type: 'pending-send', sessionId: 's1', send: null },
+    { type: 'send-result', sessionId: 's1', sendId: 'send-1', ok: true, code: null },
+  ]);
+});
+test('double confirm does not double send', async () => {
+  let settle: (result: DispatchResult) => void = () => {};
+  const h = harness(() => new Promise(resolve => { settle = resolve; }));
+  const send = h.pending.offer(call(), 'slack');
+  const first = h.pending.confirm('s1', send?.sendId ?? '', '本文');
+  assert.equal(h.pending.list()[0]?.state, 'sending');
+  assert.deepEqual(await h.pending.confirm('s1', send?.sendId ?? '', '本文'), { ok: false, code: 'ALREADY_SENDING' });
+  settle({ ok: false, code: 'OUTCOME_UNKNOWN' });
+  assert.deepEqual(await first, { ok: false, code: 'OUTCOME_UNKNOWN' });
+  assert.equal(h.calls.length, 1);
+  assert.deepEqual(h.events.at(-1), { type: 'send-result', sessionId: 's1', sendId: 'send-1', ok: false, code: 'OUTCOME_UNKNOWN' });
+});
+test('cancel during sending is rejected', async () => {
+  let settle: (result: DispatchResult) => void = () => {};
+  const h = harness(() => new Promise(resolve => { settle = resolve; }));
+  const waiting = h.pending.offer(call('s2'), 'slack');
+  assert.equal(h.pending.cancel('s2', waiting?.sendId ?? ''), true);
+  assert.deepEqual(h.events.at(-1), { type: 'pending-send', sessionId: 's2', send: null });
+  const send = h.pending.offer(call(), 'slack');
+  const sending = h.pending.confirm('s1', send?.sendId ?? '', '本文');
+  assert.equal(h.pending.cancel('s1', send?.sendId ?? ''), false);
+  assert.equal(h.pending.offer(call('s1', 'later'), 'slack'), null);
+  settle({ ok: true, value: { content: [] } });
+  assert.equal((await sending).ok, true);
+});
+test('discard on session end drops waiting send', async () => {
+  let settle: (result: DispatchResult) => void = () => {};
+  const h = harness(() => new Promise(resolve => { settle = resolve; }));
+  const send = h.pending.offer(call(), 'slack');
+  h.pending.discard('s1');
+  assert.deepEqual(h.pending.list(), []);
+  assert.deepEqual(h.events.at(-1), { type: 'pending-send', sessionId: 's1', send: null });
+  assert.deepEqual(await h.pending.confirm('s1', send?.sendId ?? '', '本文'), { ok: false, code: 'NOT_FOUND' });
+  // A send already under way is finished and recorded, not discarded.
+  const started = h.pending.offer(call('s2'), 'slack');
+  const sending = h.pending.confirm('s2', started?.sendId ?? '', '本文');
+  h.pending.discard('s2');
+  settle({ ok: true, value: { content: [] } });
+  assert.equal((await sending).ok, true);
+  assert.equal(h.calls.length, 1);
+  assert.deepEqual(h.events.at(-1), { type: 'send-result', sessionId: 's2', sendId: 'send-2', ok: true, code: null });
+});
+test('text over the provider limit is rejected before dispatch', async () => {
+  const h = harness();
+  const send = h.pending.offer(call('s1', 'x', 'x'), 'x');
+  assert.deepEqual(await h.pending.confirm('s1', send?.sendId ?? '', 'あ'.repeat(4001)), { ok: false, code: 'TEXT_TOO_LONG' });
+  assert.deepEqual(await h.pending.confirm('s1', send?.sendId ?? '', ''), { ok: false, code: 'TEXT_EMPTY' });
+  assert.equal(h.calls.length, 0);
+  assert.equal(h.pending.list()[0]?.state, 'waiting');
+});
+
+function files(...contents: string[]) {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'noscratch-pending-')));
+  return contents.map((content, index) => {
+    const file = path.join(dir, `f${index}.txt`);
+    fs.writeFileSync(file, content);
+    return file;
+  });
+}
+const view = ({ sha256: _sha, ...rest }: PendingAttachment) => rest;
+test('an offer can carry the LLM attachments, and the user adds and removes files before sending', async () => {
+  const h = harness();
+  const [llmFile, userFile, other] = files('llm', 'user!', 'other');
+  const llm = await h.attachments.inspect(llmFile ?? '', 'llm', path.dirname(llmFile ?? ''));
+  const send = h.pending.offer(call(), 'slack', [llm]);
+  assert.deepEqual(send?.attachments, [view(llm)]);
+  assert.deepEqual(await h.pending.attach('s1', send?.sendId ?? '', [userFile ?? '', userFile ?? '', other ?? '']), { ok: true });
+  const added = h.pending.list()[0]?.attachments ?? [];
+  assert.deepEqual(added.map(a => [a.name, a.source]), [['f0.txt', 'llm'], ['f1.txt', 'user'], ['f2.txt', 'user']]);
+  assert.deepEqual(h.pending.detach('s1', send?.sendId ?? '', added[2]?.attachmentId ?? ''), { ok: true });
+  assert.deepEqual(h.events.at(-1), { type: 'pending-send', sessionId: 's1', send: h.pending.list()[0] });
+  const ids = (h.pending.list()[0]?.attachments ?? []).map(a => a.attachmentId);
+  // Attachments the user did not see are never sent.
+  assert.deepEqual(await h.pending.confirm('s1', send?.sendId ?? '', '本文', ids.slice(0, 1)), { ok: false, code: 'ATTACHMENTS_CHANGED' });
+  assert.equal((await h.pending.confirm('s1', send?.sendId ?? '', '', ids)).ok, true);
+  assert.equal(h.calls.length, 1);
+  assert.equal(h.calls[0]?.toolName, 'slack__send_files');
+  assert.deepEqual(h.calls[0]?.arguments, { text: '', files: [
+    { name: 'f0.txt', size: 3, sha256: llm.sha256 },
+    { name: 'f1.txt', size: 5, sha256: (await h.attachments.inspect(userFile ?? '', 'user', null)).sha256 },
+  ] });
+  assert.deepEqual(h.calls[0]?.payload, { data: [Buffer.from('llm').toString('base64'), Buffer.from('user!').toString('base64')] });
+});
+test('a file changed after it was attached is not sent', async () => {
+  const h = harness();
+  const [file] = files('before');
+  const send = h.pending.offer(call(), 'slack');
+  await h.pending.attach('s1', send?.sendId ?? '', [file ?? '']);
+  fs.writeFileSync(file ?? '', 'after');
+  const ids = (h.pending.list()[0]?.attachments ?? []).map(a => a.attachmentId);
+  assert.deepEqual(await h.pending.confirm('s1', send?.sendId ?? '', '本文', ids), { ok: false, code: 'ATTACHMENT_CHANGED' });
+  assert.equal(h.calls.length, 0);
+  assert.equal(h.pending.list()[0]?.state, 'waiting');
+});
+test('attachments are refused for services that cannot send them, over the limits, and while sending', async () => {
+  const h = harness();
+  const [file] = files('x');
+  const x = h.pending.offer(call('s2', 'post', 'x'), 'x');
+  assert.equal(x?.maxAttachments, 0);
+  assert.deepEqual(await h.pending.attach('s2', x?.sendId ?? '', [file ?? '']), { ok: false, code: 'ATTACHMENT_UNSUPPORTED' });
+  const send = h.pending.offer(call(), 'slack');
+  const many = files(...Array.from({ length: 11 }, (_, i) => String(i)));
+  assert.deepEqual(await h.pending.attach('s1', send?.sendId ?? '', many), { ok: false, code: 'ATTACHMENT_TOO_MANY' });
+  assert.deepEqual(await h.pending.attach('s1', send?.sendId ?? '', ['relative.txt']), { ok: false, code: 'ATTACHMENT_NOT_FOUND' });
+  assert.deepEqual(h.pending.list()[0]?.attachments, []);
+  assert.deepEqual(h.pending.detach('s1', send?.sendId ?? '', 'nope'), { ok: false, code: 'NOT_FOUND' });
+  assert.deepEqual(await h.pending.confirm('s1', send?.sendId ?? '', '', []), { ok: false, code: 'TEXT_EMPTY' });
+});
+test('a file send that certainly sent nothing keeps the panel, the edited text and the files for another try', async () => {
+  const answers: DispatchResult[] = [{ ok: false, code: 'EXTENSION_UPDATE_REQUIRED' }, { ok: false, code: 'UPLOAD_FAILED' }, { ok: true, value: { content: [] } }];
+  const h = harness(async () => answers.shift() ?? { ok: false, code: 'OUTCOME_UNKNOWN' });
+  const [a] = files('a');
+  h.pending.offer(call(), 'slack');
+  assert.deepEqual(await h.pending.attach('s1', 'send-1', [a ?? '']), { ok: true });
+  assert.deepEqual(await h.pending.confirm('s1', 'send-1', '直した本文', ['file-1']), { ok: false, code: 'EXTENSION_UPDATE_REQUIRED' });
+  const kept = h.pending.list()[0];
+  assert.equal(kept?.state, 'waiting');
+  assert.equal(kept?.text, '直した本文');
+  assert.deepEqual(kept?.attachments.map(file => file.attachmentId), ['file-1']);
+  assert.deepEqual(await h.pending.confirm('s1', 'send-1', '直した本文', ['file-1']), { ok: false, code: 'UPLOAD_FAILED' });
+  assert.equal(h.pending.list().length, 1);
+  assert.equal((await h.pending.confirm('s1', 'send-1', '直した本文', ['file-1'])).ok, true);
+  assert.equal(h.pending.list().length, 0);
+  // Each try is its own ledger operation, so a finished failure is never replayed.
+  assert.deepEqual(h.calls.map(c => c.operationId), ['send-1', 'send-1-r1', 'send-1-r2']);
+  assert.deepEqual(h.events.filter(e => e.type === 'send-result').map(e => e.type === 'send-result' ? e.code : null), ['EXTENSION_UPDATE_REQUIRED', 'UPLOAD_FAILED', null]);
+});
+test('an unknown outcome of a file send drops the panel and is never tried again', async () => {
+  const h = harness(async () => ({ ok: false, code: 'OUTCOME_UNKNOWN' }));
+  const [a] = files('a');
+  h.pending.offer(call(), 'slack');
+  await h.pending.attach('s1', 'send-1', [a ?? '']);
+  assert.deepEqual(await h.pending.confirm('s1', 'send-1', 'x', ['file-1']), { ok: false, code: 'OUTCOME_UNKNOWN' });
+  assert.equal(h.pending.list().length, 0);
+});
+test('the same file added through a link is one attachment; an unreadable file says so', async () => {
+  const h = harness();
+  const [a] = files('a');
+  const link = path.join(fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'noscratch-link-'))), 'same.txt');
+  fs.symlinkSync(a ?? '', link);
+  h.pending.offer(call(), 'slack');
+  assert.deepEqual(await h.pending.attach('s1', 'send-1', [a ?? '', link]), { ok: true });
+  assert.equal(h.pending.list()[0]?.attachments.length, 1);
+  const [locked] = files('secret');
+  fs.chmodSync(locked ?? '', 0o000);
+  try {
+    assert.deepEqual(await h.pending.attach('s1', 'send-1', [locked ?? '']), { ok: false, code: 'ATTACHMENT_NOT_READABLE' });
+  } finally { fs.chmodSync(locked ?? '', 0o600); }
+});

@@ -1,0 +1,4562 @@
+{
+  "schema": "big-picture/v1",
+  "title": "Noscratch 現行ドメインモデル",
+  "checked": {
+    "revision": "595c9c4c",
+    "date": "2026-11-14"
+  },
+  "product": "Noscratch",
+  "summary": "現行コードの観測モデル。イベントは処理結果の業務上の表現であり、すべてが永続イベントとして実装されているわけではない。製品の返信体験と、未接続の再利用コアを分けて示す。 X はリプライ・引用・ポストを X 自身の投稿画面まで用意する（利用者が「ポストする」を押す）。 Mac アプリを返信の主な場所にした（0.6.0）。ブラウザーは返信の開始と状態表示だけを行い、ターミナル操作と送信の確定は Mac アプリで行う。",
+  "domains": [
+    {
+      "id": "setup",
+      "name": "導入と返信設定"
+    },
+    {
+      "id": "connection",
+      "name": "同一 Mac の接続"
+    },
+    {
+      "id": "capture",
+      "name": "会話選択と本人照合"
+    },
+    {
+      "id": "reply",
+      "name": "返信案と対話"
+    },
+    {
+      "id": "permission",
+      "name": "ツール利用の権限"
+    },
+    {
+      "id": "send",
+      "name": "固定先への送信"
+    },
+    {
+      "id": "session",
+      "name": "セッション管理"
+    },
+    {
+      "id": "update",
+      "name": "配布と更新"
+    },
+    {
+      "id": "diagnostic",
+      "name": "障害の観測"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "setup-actor",
+      "type": "actor",
+      "domain": "setup",
+      "text": "利用者",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/reply-preferences.cts",
+          "symbol": "createReplyPreferences",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "setup-command",
+      "type": "command",
+      "domain": "setup",
+      "text": "LLM・ロール・作業場所を設定する",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/reply-preferences.cts",
+          "symbol": "createReplyPreferences",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "setup-event",
+      "type": "event",
+      "domain": "setup",
+      "text": "サービス別の返信設定を保存した",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/reply-preferences.cts",
+          "symbol": "createReplyPreferences",
+          "role": "rule"
+        }
+      ],
+      "phase": "prepare"
+    },
+    {
+      "id": "setup-aggregate",
+      "type": "aggregate",
+      "domain": "setup",
+      "text": "返信設定",
+      "invariants": [
+        "標準 7 ロールを維持する",
+        "ロールは全体で 7〜20 個、1 個以上を選ぶ",
+        "サービス別に保存する"
+      ],
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/reply-preferences.cts",
+          "symbol": "createReplyPreferences",
+          "role": "rule"
+        },
+        {
+          "path": "packages/slack-terminal-runtime/src/reply-preferences-contracts.cts",
+          "symbol": "Roles",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "setup-view",
+      "type": "readModel",
+      "domain": "setup",
+      "text": "保存済み返信設定",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/reply-preferences.cts",
+          "symbol": "createReplyPreferences",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "readiness-actor",
+      "type": "actor",
+      "domain": "setup",
+      "text": "利用者",
+      "evidence": [
+        {
+          "path": "apps/local-server/src/llm-readiness.cts",
+          "symbol": "checkLlmReadiness",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "readiness-command",
+      "type": "command",
+      "domain": "setup",
+      "text": "返信の開始条件を確認する",
+      "evidence": [
+        {
+          "path": "apps/local-server/src/llm-readiness.cts",
+          "symbol": "checkLlmReadiness",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "readiness-event",
+      "type": "event",
+      "domain": "setup",
+      "text": "アプリ・CLI・ログインの準備状況を確認した",
+      "evidence": [
+        {
+          "path": "apps/local-server/src/llm-readiness.cts",
+          "symbol": "checkLlmReadiness",
+          "role": "rule"
+        }
+      ],
+      "phase": "prepare"
+    },
+    {
+      "id": "readiness-aggregate",
+      "type": "aggregate",
+      "domain": "setup",
+      "text": "返信の準備状況",
+      "invariants": [
+        "アプリ起動、実行可能 CLI、認証・互換性の順に判定する"
+      ],
+      "evidence": [
+        {
+          "path": "apps/local-server/src/llm-readiness.cts",
+          "symbol": "checkLlmReadiness",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "readiness-view",
+      "type": "readModel",
+      "domain": "setup",
+      "text": "初期設定の案内と再確認",
+      "evidence": [
+        {
+          "path": "apps/local-server/src/llm-readiness.cts",
+          "symbol": "checkLlmReadiness",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "folder-actor",
+      "type": "actor",
+      "domain": "setup",
+      "text": "利用者",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/reply-folder.cts",
+          "symbol": "resolveReplyFolder",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "folder-command",
+      "type": "command",
+      "domain": "setup",
+      "text": "作業フォルダーを選ぶ（任意）",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/reply-folder.cts",
+          "symbol": "resolveReplyFolder",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "folder-event",
+      "type": "event",
+      "domain": "setup",
+      "text": "ワークスペースの参照先を保存した（消えた参照先は専用フォルダーへ書き換えた）",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/reply-folder.cts",
+          "symbol": "resolveReplyFolder",
+          "role": "rule"
+        }
+      ],
+      "phase": "prepare"
+    },
+    {
+      "id": "folder-aggregate",
+      "type": "aggregate",
+      "domain": "setup",
+      "text": "作業フォルダー",
+      "invariants": [
+        "指定・保存したフォルダーは、今あるディレクトリのときだけ使う",
+        "未設定・消えた・使えないときは、アプリ専用フォルダー、次に一時フォルダーで動かし、返信開始を止めない",
+        "専用フォルダーで動いたら、消えていた保存済みは専用フォルダーに書き換え、消えていた返信設定は空に戻す。一時フォルダーは保存しない",
+        "専用・一時フォルダーでは、シンボリックリンク・他のユーザーの持ち物・他人が書けるものを拒む"
+      ],
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/reply-folder.cts",
+          "symbol": "resolveReplyFolder",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "folder-fallback",
+      "type": "hotspot",
+      "domain": "setup",
+      "text": "設定したフォルダーが消えると、専用フォルダーへ書き換わる（返信設定は空に戻る）。利用者には Mac アプリの下部に表示される場所でしか分からない",
+      "attach": {
+        "to": "folder-aggregate",
+        "pos": "below"
+      },
+      "note": "一時フォルダーは TMPDIR（無ければ /tmp）の noscratch-workspaces。中身は OS の掃除で消えることがある。",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/reply-folder.cts",
+          "symbol": "resolveReplyFolder",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "folder-view",
+      "type": "readModel",
+      "domain": "setup",
+      "text": "ワークスペース別の作業場所",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/reply-folder.cts",
+          "symbol": "resolveReplyFolder",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "connect-actor",
+      "type": "actor",
+      "domain": "connection",
+      "text": "Chrome 拡張・Mac アプリ・CLI（Claude Code 用の MCP を含む）",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/service-owner.cts",
+          "symbol": "ensureService",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "connect-command",
+      "type": "command",
+      "domain": "connection",
+      "text": "共有サービスに接続する",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/service-owner.cts",
+          "symbol": "ensureService",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "connect-event",
+      "type": "event",
+      "domain": "connection",
+      "text": "プロファイルの共有サービスを確認した",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/service-owner.cts",
+          "symbol": "ensureService",
+          "role": "rule"
+        }
+      ],
+      "phase": "prepare"
+    },
+    {
+      "id": "connect-aggregate",
+      "type": "aggregate",
+      "domain": "connection",
+      "text": "プロファイルの共有サービス",
+      "invariants": [
+        "プロファイルの所有権とサービス実体を検証してから使う",
+        "接続を許可する拡張は、Chrome ウェブストア版・0.5.19 以前の固定 ID・~/Noscratch/Noscratch-Chrome の ID と、Chrome のプロファイルに展開して読み込まれた Noscratch 拡張（読み込んだフォルダーから計算した ID と一致するもの）だけ"
+      ],
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/service-owner.cts",
+          "symbol": "ensureService",
+          "role": "rule"
+        },
+        {
+          "path": "packages/slack-terminal-runtime/src/extension-origins.cts",
+          "symbol": "allowedExtensionIds",
+          "role": "rule"
+        },
+        {
+          "path": "packages/slack-terminal-runtime/src/extension-discovery.cts",
+          "symbol": "discoverChromeExtensionIds",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "connect-view",
+      "type": "readModel",
+      "domain": "connection",
+      "text": "共有サービスの識別子と状態",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/service-owner.cts",
+          "symbol": "ensureService",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "native",
+      "type": "external",
+      "domain": "connection",
+      "text": "Chrome Native Messaging と macOS LaunchAgent",
+      "attach": {
+        "to": "connect-command",
+        "pos": "below"
+      },
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/native-host.cts",
+          "symbol": "createNativeHost",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "bridge-actor",
+      "type": "actor",
+      "domain": "connection",
+      "text": "共有サービス",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/browser-supervisor.cts",
+          "symbol": "createBrowserSupervisor",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "bridge-command",
+      "type": "command",
+      "domain": "connection",
+      "text": "ブラウザー接続を準備する",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/browser-supervisor.cts",
+          "symbol": "createBrowserSupervisor",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "bridge-event",
+      "type": "event",
+      "domain": "connection",
+      "text": "認証されたブラウザーブリッジを準備した",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/browser-supervisor.cts",
+          "symbol": "createBrowserSupervisor",
+          "role": "rule"
+        }
+      ],
+      "phase": "prepare"
+    },
+    {
+      "id": "bridge-aggregate",
+      "type": "aggregate",
+      "domain": "connection",
+      "text": "ブラウザーブリッジの接続",
+      "invariants": [
+        "接続世代を区別し、古い世代の実行を継続しない"
+      ],
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/browser-supervisor.cts",
+          "symbol": "createBrowserSupervisor",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "bridge-view",
+      "type": "readModel",
+      "domain": "connection",
+      "text": "ブリッジの接続状態",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/browser-supervisor.cts",
+          "symbol": "createBrowserSupervisor",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "bridge-failed-event",
+      "type": "event",
+      "domain": "connection",
+      "text": "ブラウザーブリッジの接続に失敗した",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/browser-supervisor.cts",
+          "symbol": "backoff",
+          "role": "rule"
+        }
+      ],
+      "phase": "prepare"
+    },
+    {
+      "id": "bridge-retry-policy",
+      "type": "policy",
+      "domain": "connection",
+      "execution": "scheduled",
+      "text": "接続に失敗し再試行が 3 回未満なら、1・2・4 秒後に",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/browser-supervisor.cts",
+          "symbol": "retryTimer",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "capture-actor",
+      "type": "actor",
+      "domain": "capture",
+      "text": "メッセージを選んだ利用者",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/reply-capture.cts",
+          "symbol": "createReplyCapture",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "capture-command",
+      "type": "command",
+      "domain": "capture",
+      "text": "選択した会話を照合する",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/reply-capture.cts",
+          "symbol": "createReplyCapture",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "capture-event",
+      "type": "event",
+      "domain": "capture",
+      "text": "本人と返信先を照合したキャプチャを発行した",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/reply-capture.cts",
+          "symbol": "createReplyCapture",
+          "role": "rule"
+        }
+      ],
+      "phase": "start"
+    },
+    {
+      "id": "capture-aggregate",
+      "type": "aggregate",
+      "domain": "capture",
+      "text": "返信先キャプチャ",
+      "invariants": [
+        "接続・アカウント・会話・スレッド・メッセージを照合して発行する",
+        "有効期限は発行から 5 分"
+      ],
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/reply-capture.cts",
+          "symbol": "createReplyCapture",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "capture-view",
+      "type": "readModel",
+      "domain": "capture",
+      "text": "選択した会話と取得範囲",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/reply-capture.cts",
+          "symbol": "createReplyCapture",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "capture-expiry-policy",
+      "type": "policy",
+      "domain": "capture",
+      "execution": "scheduled",
+      "text": "発行から 5 分たったら",
+      "note": "実装は解決のたびに expiresAt <= now を判定する（遅延評価）。",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/reply-capture.cts",
+          "symbol": "expiresAt",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "capture-expire-command",
+      "type": "command",
+      "domain": "capture",
+      "text": "キャプチャを失効させる",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/reply-capture.cts",
+          "symbol": "createReplyCapture",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "capture-expire-event",
+      "type": "event",
+      "domain": "capture",
+      "text": "キャプチャが失効した",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/reply-capture.cts",
+          "symbol": "CAPTURE_EXPIRED",
+          "role": "rule"
+        }
+      ],
+      "phase": "start"
+    },
+    {
+      "id": "sites",
+      "type": "external",
+      "domain": "capture",
+      "text": "Slack・Chatwork・Gmail・X・Teams（個人用）のログイン済みタブ",
+      "attach": {
+        "to": "capture-command",
+        "pos": "below"
+      },
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/bound-provider.cts",
+          "symbol": "createBoundProvider",
+          "role": "rule"
+        },
+        {
+          "path": "packages/slack-terminal-providers/src/x.ts",
+          "symbol": "xProbe",
+          "role": "source"
+        },
+        {
+          "path": "packages/slack-terminal-providers/src/teams.ts",
+          "symbol": "teamsProbe",
+          "role": "source"
+        }
+      ]
+    },
+    {
+      "id": "start-actor",
+      "type": "actor",
+      "domain": "reply",
+      "text": "返信する利用者",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/replies.cts",
+          "symbol": "createReplyManager",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "start-command",
+      "type": "command",
+      "domain": "reply",
+      "text": "選択メッセージの LLM を起動する",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/replies.cts",
+          "symbol": "createReplyManager",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "start-event",
+      "type": "event",
+      "domain": "reply",
+      "text": "固定先を持つ返信セッションを開始または再利用した",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/replies.cts",
+          "symbol": "createReplyManager",
+          "role": "rule"
+        }
+      ],
+      "phase": "start"
+    },
+    {
+      "id": "start-aggregate",
+      "type": "aggregate",
+      "domain": "reply",
+      "text": "返信セッション",
+      "invariants": [
+        "キャプチャを再照合してから開始する",
+        "LLM を検証してから開始する。作業場所は使えるものへ自動で決まる"
+      ],
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/replies.cts",
+          "symbol": "createReplyManager",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "start-view",
+      "type": "readModel",
+      "domain": "reply",
+      "text": "Mac アプリの会話一覧（サービス別）と選択中のターミナル",
+      "evidence": [
+        {
+          "path": "apps/desktop/terminal/SessionSidebar.tsx",
+          "symbol": "SessionSidebar",
+          "role": "ui"
+        },
+        {
+          "path": "packages/slack-terminal-runtime/src/reply-directory.cts",
+          "symbol": "createReplyDirectory",
+          "role": "rule"
+        }
+      ],
+      "note": "左の一覧は Slack・Chatwork・Gmail・X・その他の順にまとめ、0 件は畳む。行は状態（実行中・終了・送信待ち）、会話名、LLM、経過時間。"
+    },
+    {
+      "id": "draft-policy",
+      "type": "policy",
+      "domain": "reply",
+      "execution": "async",
+      "text": "返信セッションを開始したら",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/replies.cts",
+          "symbol": "replyPrompt",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "draft-command",
+      "type": "command",
+      "domain": "reply",
+      "text": "固定先を読み取り返信案を作成する",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/replies.cts",
+          "symbol": "replyPrompt",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "draft-event",
+      "type": "event",
+      "domain": "reply",
+      "text": "LLM の出力をターミナルに表示した",
+      "note": "候補本文の意味や品質は外部 LLM が決める。アプリ内の独立した下書き保存状態ではない。",
+      "evidence": [
+        {
+          "path": "apps/desktop/terminal/TerminalPane.tsx",
+          "symbol": "TerminalPane",
+          "role": "rule"
+        }
+      ],
+      "phase": "draft"
+    },
+    {
+      "id": "draft-view",
+      "type": "readModel",
+      "domain": "reply",
+      "text": "選択ロール別の返信候補",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/replies.cts",
+          "symbol": "replyPrompt",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "llm",
+      "type": "external",
+      "domain": "reply",
+      "text": "利用者自身の Claude Code / Codex と AI サービス",
+      "attach": {
+        "to": "draft-command",
+        "pos": "below"
+      },
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/replies.cts",
+          "symbol": "replyPrompt",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "prompt-consent",
+      "type": "hotspot",
+      "domain": "send",
+      "text": "LLM は確認待ちを受け取るだけで、実際に送ったか・直した本文を知らない",
+      "attach": {
+        "to": "send-command",
+        "pos": "below"
+      },
+      "note": "送信の確定は Mac アプリの「送信」に移した。LLM へ結果を返す手段（状態確認ツールなど）は作っていない。",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/pending-sends.cts",
+          "symbol": "createPendingSends",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "provider-limits",
+      "type": "hotspot",
+      "domain": "reply",
+      "text": "Gmail は返信の送信まで（下書き保存はしない）、X は投稿画面を開くまで、Teams は個人用（teams.live.com）のチャットに引用なしで送る、添付ファイルは Slack だけ送れる（読み取りは全サービス未対応）",
+      "attach": {
+        "to": "draft-command",
+        "pos": "below"
+      },
+      "note": "Slack はページ取得、Chatwork/Gmail は部分取得。未取得の内容を推測しない指示があるが、実環境の取得完全性はこの静的調査では保証しない。",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-providers/manifest.json",
+          "symbol": "\"attachments\": \"unsupported\"",
+          "role": "rule"
+        },
+        {
+          "path": "packages/slack-terminal-providers/manifest.json",
+          "symbol": "x__open_composer",
+          "role": "contract"
+        }
+      ]
+    },
+    {
+      "id": "permission-actor",
+      "type": "actor",
+      "domain": "permission",
+      "text": "利用者",
+      "evidence": [
+        {
+          "path": "apps/browser-extension/terminal/permissions.ts",
+          "symbol": "createPermissions",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "permission-command",
+      "type": "command",
+      "domain": "permission",
+      "text": "サービスまたはツールの権限を設定する",
+      "evidence": [
+        {
+          "path": "apps/browser-extension/terminal/permissions.ts",
+          "symbol": "createPermissions",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "permission-event",
+      "type": "event",
+      "domain": "permission",
+      "text": "権限設定を保存して既存の許可を失効させた",
+      "evidence": [
+        {
+          "path": "apps/browser-extension/terminal/permissions.ts",
+          "symbol": "createPermissions",
+          "role": "rule"
+        }
+      ],
+      "phase": "prepare"
+    },
+    {
+      "id": "permission-aggregate",
+      "type": "aggregate",
+      "domain": "permission",
+      "text": "権限設定",
+      "invariants": [
+        "ツール指定、サービス指定、既定 auto の順に決める"
+      ],
+      "evidence": [
+        {
+          "path": "apps/browser-extension/terminal/permissions.ts",
+          "symbol": "createPermissions",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "permission-view",
+      "type": "readModel",
+      "domain": "permission",
+      "text": "Ask / Auto / Off と承認待ち一覧",
+      "evidence": [
+        {
+          "path": "apps/browser-extension/terminal/permissions.ts",
+          "symbol": "createPermissions",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "approval-actor",
+      "type": "actor",
+      "domain": "permission",
+      "text": "ツール要求を確認する利用者",
+      "evidence": [
+        {
+          "path": "apps/browser-extension/terminal/permissions.ts",
+          "symbol": "createPermissions",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "approval-command",
+      "type": "command",
+      "domain": "permission",
+      "text": "Ask の要求を許可または拒否する",
+      "evidence": [
+        {
+          "path": "apps/browser-extension/terminal/permissions.ts",
+          "symbol": "createPermissions",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "approval-event",
+      "type": "event",
+      "domain": "permission",
+      "text": "期限と対象を確認して許可または拒否した",
+      "evidence": [
+        {
+          "path": "apps/browser-extension/terminal/permissions.ts",
+          "symbol": "createPermissions",
+          "role": "rule"
+        }
+      ],
+      "phase": "draft"
+    },
+    {
+      "id": "approval-aggregate",
+      "type": "aggregate",
+      "domain": "permission",
+      "text": "ツールの承認待ち",
+      "invariants": [
+        "承認待ちは最大 20 秒",
+        "設定変更・期限切れ・中止のあとは実行を拒む"
+      ],
+      "evidence": [
+        {
+          "path": "apps/browser-extension/terminal/permissions.ts",
+          "symbol": "createPermissions",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "approval-expiry-policy",
+      "type": "policy",
+      "domain": "permission",
+      "execution": "scheduled",
+      "text": "承認待ちの期限が来たら",
+      "evidence": [
+        {
+          "path": "apps/browser-extension/terminal/permissions.ts",
+          "symbol": "APPROVAL_EXPIRED",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "approval-expire-command",
+      "type": "command",
+      "domain": "permission",
+      "text": "承認待ちを期限切れで拒否する",
+      "evidence": [
+        {
+          "path": "apps/browser-extension/terminal/permissions.ts",
+          "symbol": "APPROVAL_EXPIRED",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "approval-expire-event",
+      "type": "event",
+      "domain": "permission",
+      "text": "承認待ちを期限切れで拒否した",
+      "evidence": [
+        {
+          "path": "apps/browser-extension/terminal/permissions.ts",
+          "symbol": "APPROVAL_EXPIRED",
+          "role": "rule"
+        }
+      ],
+      "phase": "draft"
+    },
+    {
+      "id": "tool-cancel-actor",
+      "type": "actor",
+      "domain": "permission",
+      "text": "ブラウザーブリッジ"
+    },
+    {
+      "id": "tool-cancel-command",
+      "type": "command",
+      "domain": "permission",
+      "text": "ツール要求を中止する",
+      "evidence": [
+        {
+          "path": "apps/browser-extension/terminal/worker.ts",
+          "symbol": "bridge:cancel",
+          "role": "entry"
+        },
+        {
+          "path": "apps/browser-extension/terminal/permissions.ts",
+          "symbol": "PERMISSION_CANCELLED",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "tool-cancel-event",
+      "type": "event",
+      "domain": "permission",
+      "text": "ツール要求を中止した",
+      "evidence": [
+        {
+          "path": "apps/browser-extension/terminal/permissions.ts",
+          "symbol": "PERMISSION_CANCELLED",
+          "role": "rule"
+        }
+      ],
+      "phase": "draft"
+    },
+    {
+      "id": "tool-finish-event",
+      "type": "event",
+      "domain": "permission",
+      "text": "ツールの実行が終わった（成功・例外とも）",
+      "evidence": [
+        {
+          "path": "apps/browser-extension/terminal/permissions.ts",
+          "symbol": "finally",
+          "role": "rule"
+        }
+      ],
+      "phase": "draft"
+    },
+    {
+      "id": "send-actor",
+      "type": "actor",
+      "domain": "send",
+      "text": "LLM（返信本文の送信を依頼）",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/mcp-gateway.mts",
+          "symbol": "createMcpGateway",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "send-command",
+      "type": "command",
+      "domain": "send",
+      "text": "確定した本文と添付ファイルを固定先に送る（送信を押す）",
+      "note": "送信完了とは限らない。送信受付後の失敗は OUTCOME_UNKNOWN として記録し、成功と区別する。",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/pending-sends.cts",
+          "symbol": "confirm",
+          "role": "rule"
+        },
+        {
+          "path": "packages/slack-terminal-runtime/src/reply-control.cts",
+          "symbol": "SESSION_ENDED",
+          "role": "rule"
+        },
+        {
+          "path": "packages/slack-terminal-runtime/src/provider-dispatch.cts",
+          "symbol": "createProviderDispatcher",
+          "role": "rule"
+        },
+        {
+          "path": "packages/slack-terminal-runtime/src/attachments.cts",
+          "symbol": "readVerified",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "send-event",
+      "type": "event",
+      "domain": "send",
+      "text": "送信操作の結果を台帳に記録した",
+      "note": "送信完了とは限らない。送信受付後の失敗は OUTCOME_UNKNOWN として記録し、成功と区別する。",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/provider-dispatch.cts",
+          "symbol": "createProviderDispatcher",
+          "role": "rule"
+        }
+      ],
+      "phase": "send"
+    },
+    {
+      "id": "send-aggregate",
+      "type": "aggregate",
+      "domain": "send",
+      "text": "送信台帳",
+      "invariants": [
+        "送る前に対象を再照合する",
+        "同じ操作 ID と内容なら前の結果を再利用する",
+        "操作 ID と意図のダイジェスト、結果を永続化する"
+      ],
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/provider-dispatch.cts",
+          "symbol": "createProviderDispatcher",
+          "role": "rule"
+        },
+        {
+          "path": "packages/slack-terminal-runtime/src/operation-ledger.cts",
+          "symbol": "createOperationLedger",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "send-view",
+      "type": "readModel",
+      "domain": "send",
+      "text": "成功・拒否・結果不明のツール応答",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/provider-dispatch.cts",
+          "symbol": "createProviderDispatcher",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "send-lost-event",
+      "type": "event",
+      "domain": "send",
+      "text": "送信の応答処理が失敗した",
+      "note": "拡張の未解決送信記録は残り、利用者が送信履歴を確認するまで更新を妨げる。",
+      "evidence": [
+        {
+          "path": "apps/browser-extension/terminal/update.ts",
+          "symbol": "createReceiptGuard",
+          "role": "rule"
+        }
+      ],
+      "phase": "send"
+    },
+    {
+      "id": "send-provider",
+      "type": "external",
+      "domain": "send",
+      "text": "Slack / Chatwork の送信 API（Slack はファイルのアップロード API も）、Gmail の返信欄と送信ボタン、Teams の入力欄と送信ボタン、X の公式投稿画面",
+      "attach": {
+        "to": "send-command",
+        "pos": "below"
+      },
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-providers/manifest.json",
+          "symbol": "bound-dispatcher-ledger",
+          "role": "rule"
+        },
+        {
+          "path": "apps/browser-extension/terminal/x-composer.ts",
+          "symbol": "openXComposer",
+          "role": "source"
+        },
+        {
+          "path": "packages/slack-terminal-providers/src/gmail.ts",
+          "symbol": "gmailSend",
+          "role": "rule"
+        },
+        {
+          "path": "packages/slack-terminal-providers/src/teams.ts",
+          "symbol": "teamsSend",
+          "role": "rule"
+        },
+        {
+          "path": "packages/slack-terminal-providers/src/slack.ts",
+          "symbol": "slackSendFiles",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "ledger-retention",
+      "type": "hotspot",
+      "domain": "send",
+      "text": "送信台帳の容量と結果不明の解消手順",
+      "attach": {
+        "to": "send-event",
+        "pos": "below"
+      },
+      "note": "ランタイム台帳は 1 万件で新規操作を拒否し、16 MiB 超のファイルを拒否する。自動整理や結果の自動照合はない。拡張には送信履歴を人が確認した後に拡張側の未解決記録だけを消す別操作がある。",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/operation-ledger.cts",
+          "symbol": "createOperationLedger",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "ledger-restart-actor",
+      "type": "actor",
+      "domain": "send",
+      "text": "共有サービス（再起動時）"
+    },
+    {
+      "id": "ledger-restart-command",
+      "type": "command",
+      "domain": "send",
+      "text": "送信台帳を読み込み直す",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/operation-ledger.cts",
+          "symbol": "createOperationLedger",
+          "role": "entry"
+        }
+      ]
+    },
+    {
+      "id": "ledger-restart-aggregate",
+      "type": "aggregate",
+      "domain": "send",
+      "text": "送信台帳",
+      "invariants": [
+        "再起動時に残った未完了の送信は結果不明（OUTCOME_UNKNOWN）で完了にする",
+        "完了済みの結果はそのまま保つ"
+      ],
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/operation-ledger.cts",
+          "symbol": "OUTCOME_UNKNOWN",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "ledger-restart-event",
+      "type": "event",
+      "domain": "send",
+      "text": "未完了の送信を結果不明として記録した",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/operation-ledger.cts",
+          "symbol": "OUTCOME_UNKNOWN",
+          "role": "rule"
+        }
+      ],
+      "phase": "finish"
+    },
+    {
+      "id": "control-actor",
+      "type": "actor",
+      "domain": "session",
+      "text": "ターミナルを操作する利用者（Mac アプリ）",
+      "note": "Mac アプリも入力できる。最後に入力した側が操作権を持ち、もう一方で入力し直すと操作権が移る。",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/sessions.cts",
+          "symbol": "createSessionManager",
+          "role": "rule"
+        },
+        {
+          "path": "apps/desktop/terminal/App.tsx",
+          "symbol": "TerminalApp",
+          "role": "ui"
+        }
+      ]
+    },
+    {
+      "id": "control-command",
+      "type": "command",
+      "domain": "session",
+      "text": "入力して操作権を取得する",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/sessions.cts",
+          "symbol": "createSessionManager",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "control-event",
+      "type": "event",
+      "domain": "session",
+      "text": "操作権と入力履歴を更新した",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/sessions.cts",
+          "symbol": "createSessionManager",
+          "role": "rule"
+        }
+      ],
+      "phase": "draft"
+    },
+    {
+      "id": "control-aggregate",
+      "type": "aggregate",
+      "domain": "session",
+      "text": "ターミナルセッション",
+      "invariants": [
+        "入力と操作権の取得を直列化する",
+        "サイズ変更は現在の操作主体だけができる",
+        "入力切り替えの Ctrl+Space はターミナルに送らず OS の入力切り替えに渡す"
+      ],
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/sessions.cts",
+          "symbol": "createSessionManager",
+          "role": "rule"
+        },
+        {
+          "path": "apps/desktop/terminal/terminal-interaction.cts",
+          "symbol": "isImeSwitchKey",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "control-view",
+      "type": "readModel",
+      "domain": "session",
+      "text": "Mac アプリのターミナル出力",
+      "note": "ブラウザーには出さない。拡張のメッセージ横ターミナル（inline.html）は削除した。",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/sessions.cts",
+          "symbol": "createSessionManager",
+          "role": "rule"
+        },
+        {
+          "path": "apps/desktop/terminal/TerminalPane.tsx",
+          "symbol": "TerminalPane",
+          "role": "ui"
+        }
+      ]
+    },
+    {
+      "id": "stop-actor",
+      "type": "actor",
+      "domain": "session",
+      "text": "Mac アプリまたは状態表示の「終了」を押した利用者",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/sessions.cts",
+          "symbol": "remove",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "stop-command",
+      "type": "command",
+      "domain": "session",
+      "text": "セッションを停止する",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/sessions.cts",
+          "symbol": "remove",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "stop-event",
+      "type": "event",
+      "domain": "session",
+      "text": "一覧から削除して終了処理を行った",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/sessions.cts",
+          "symbol": "remove",
+          "role": "rule"
+        }
+      ],
+      "phase": "finish"
+    },
+    {
+      "id": "stop-aggregate",
+      "type": "aggregate",
+      "domain": "session",
+      "text": "ターミナルセッション",
+      "invariants": [
+        "停止時は所有する子プロセス・購読・画面状態を解放する"
+      ],
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/sessions.cts",
+          "symbol": "remove",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "stop-view",
+      "type": "readModel",
+      "domain": "session",
+      "text": "実行中・終了済みセッション一覧",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/sessions.cts",
+          "symbol": "remove",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "exit-event",
+      "type": "event",
+      "domain": "session",
+      "text": "ターミナルのプロセスが終了した",
+      "note": "PTY の終了通知。終了コードを保存し、一覧には終了済みとして残る。",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/sessions.cts",
+          "symbol": "onExit",
+          "role": "rule"
+        }
+      ],
+      "phase": "finish"
+    },
+    {
+      "id": "idle-actor",
+      "type": "actor",
+      "domain": "session",
+      "text": "共有サービスの定期処理",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/sessions.cts",
+          "symbol": "reapIdle",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "idle-command",
+      "type": "command",
+      "domain": "session",
+      "text": "無操作のセッションを回収する",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/sessions.cts",
+          "symbol": "reapIdle",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "idle-event",
+      "type": "event",
+      "domain": "session",
+      "text": "回収条件を満たすセッションを削除した",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/sessions.cts",
+          "symbol": "reapIdle",
+          "role": "rule"
+        }
+      ],
+      "phase": "finish"
+    },
+    {
+      "id": "idle-aggregate",
+      "type": "aggregate",
+      "domain": "session",
+      "text": "ターミナルセッション",
+      "invariants": [
+        "活動が追跡でき、実行中のターン・ツールがない時だけ回収する",
+        "1 時間の無操作で回収する"
+      ],
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/sessions.cts",
+          "symbol": "reapIdle",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "idle-policy",
+      "type": "policy",
+      "domain": "session",
+      "execution": "scheduled",
+      "text": "活動を記録したあと、定期走査の時刻になったら",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/activity.cts",
+          "symbol": "SWEEP_MS",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "turn-actor",
+      "type": "actor",
+      "domain": "session",
+      "text": "返信用 LLM のフック"
+    },
+    {
+      "id": "turn-start-command",
+      "type": "command",
+      "domain": "session",
+      "text": "ターン開始を記録する",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/activity.cts",
+          "symbol": "turn-start",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "turn-start-event",
+      "type": "event",
+      "domain": "session",
+      "text": "ターンが始まった",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/activity.cts",
+          "symbol": "turn-start",
+          "role": "rule"
+        }
+      ],
+      "phase": "draft"
+    },
+    {
+      "id": "turn-end-command",
+      "type": "command",
+      "domain": "session",
+      "text": "ターン・ツールの終了を記録する",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/activity.cts",
+          "symbol": "turn-end",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "turn-end-event",
+      "type": "event",
+      "domain": "session",
+      "text": "ターン・ツールが終わった",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/activity.cts",
+          "symbol": "tool-end",
+          "role": "rule"
+        }
+      ],
+      "phase": "draft"
+    },
+    {
+      "id": "unknown-activity",
+      "type": "hotspot",
+      "domain": "session",
+      "text": "活動追跡が不明なら自動回収しない",
+      "attach": {
+        "to": "idle-command",
+        "pos": "below"
+      },
+      "note": "不明状態は診断に残す。終了処理の失敗は再試行対象として保持され、更新を阻止し得る。",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/sessions.cts",
+          "symbol": "BUSY_UNKNOWN",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "download-actor",
+      "type": "actor",
+      "domain": "update",
+      "text": "導入する利用者",
+      "evidence": [
+        {
+          "path": "apps/landing/src/releases.ts",
+          "symbol": "serveRelease",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "download-command",
+      "type": "command",
+      "domain": "update",
+      "text": "Mac アプリまたは Chrome ZIP を取得する",
+      "evidence": [
+        {
+          "path": "apps/landing/src/releases.ts",
+          "symbol": "serveRelease",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "download-event",
+      "type": "event",
+      "domain": "update",
+      "text": "公開済み成果物を返した",
+      "evidence": [
+        {
+          "path": "apps/landing/src/releases.ts",
+          "symbol": "serveRelease",
+          "role": "rule"
+        }
+      ],
+      "phase": "prepare"
+    },
+    {
+      "id": "download-aggregate",
+      "type": "aggregate",
+      "domain": "update",
+      "text": "公開成果物",
+      "invariants": [
+        "公開マニフェストに存在しサイズが合う成果物だけを配信する"
+      ],
+      "evidence": [
+        {
+          "path": "apps/landing/src/releases.ts",
+          "symbol": "serveRelease",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "download-view",
+      "type": "readModel",
+      "domain": "update",
+      "text": "ダウンロードと更新フィード",
+      "evidence": [
+        {
+          "path": "apps/landing/src/releases.ts",
+          "symbol": "serveRelease",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "bucket",
+      "type": "external",
+      "domain": "update",
+      "text": "Cloudflare Worker / R2 の公開成果物",
+      "attach": {
+        "to": "download-command",
+        "pos": "below"
+      },
+      "evidence": [
+        {
+          "path": "apps/landing/src/releases.ts",
+          "symbol": "ReleaseBucket",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "update-actor",
+      "type": "actor",
+      "domain": "update",
+      "text": "Mac アプリの利用者",
+      "evidence": [
+        {
+          "path": "apps/desktop/terminal/updater.cts",
+          "symbol": "createNativeUpdater",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "update-command",
+      "type": "command",
+      "domain": "update",
+      "text": "更新を確認・取得・インストールする",
+      "evidence": [
+        {
+          "path": "apps/desktop/terminal/updater.cts",
+          "symbol": "createNativeUpdater",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "update-event",
+      "type": "event",
+      "domain": "update",
+      "text": "更新準備を開始または実行中作業のため延期した",
+      "evidence": [
+        {
+          "path": "apps/desktop/terminal/updater.cts",
+          "symbol": "createNativeUpdater",
+          "role": "rule"
+        }
+      ],
+      "phase": "update"
+    },
+    {
+      "id": "update-aggregate",
+      "type": "aggregate",
+      "domain": "update",
+      "text": "Mac アプリの更新",
+      "invariants": [
+        "自動取得と終了時の自動適用は無効",
+        "サービスの更新許可を待ってから適用する"
+      ],
+      "evidence": [
+        {
+          "path": "apps/desktop/terminal/updater.cts",
+          "symbol": "createNativeUpdater",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "update-view",
+      "type": "readModel",
+      "domain": "update",
+      "text": "最新版・取得進捗・延期・エラー",
+      "evidence": [
+        {
+          "path": "apps/desktop/terminal/updater.cts",
+          "symbol": "createNativeUpdater",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "update-available-event",
+      "type": "event",
+      "domain": "update",
+      "text": "新しい版が見つかった",
+      "evidence": [
+        {
+          "path": "apps/desktop/terminal/updater.cts",
+          "symbol": "update-available",
+          "role": "rule"
+        }
+      ],
+      "phase": "update"
+    },
+    {
+      "id": "update-downloaded-event",
+      "type": "event",
+      "domain": "update",
+      "text": "新しい版を取得した",
+      "evidence": [
+        {
+          "path": "apps/desktop/terminal/updater.cts",
+          "symbol": "update-downloaded",
+          "role": "rule"
+        }
+      ],
+      "phase": "update"
+    },
+    {
+      "id": "update-error-event",
+      "type": "event",
+      "domain": "update",
+      "text": "更新に失敗した",
+      "evidence": [
+        {
+          "path": "apps/desktop/terminal/updater.cts",
+          "symbol": "UPDATE_FAILED",
+          "role": "rule"
+        }
+      ],
+      "phase": "update"
+    },
+    {
+      "id": "extension-update-actor",
+      "type": "actor",
+      "domain": "update",
+      "text": "Chrome と利用者",
+      "evidence": [
+        {
+          "path": "apps/browser-extension/terminal/update.ts",
+          "symbol": "createExtensionUpdater",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "extension-update-command",
+      "type": "command",
+      "domain": "update",
+      "text": "拡張の更新を適用する",
+      "evidence": [
+        {
+          "path": "apps/browser-extension/terminal/update.ts",
+          "symbol": "createExtensionUpdater",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "extension-update-event",
+      "type": "event",
+      "domain": "update",
+      "text": "進行中作業を考慮して拡張の更新を処理した",
+      "evidence": [
+        {
+          "path": "apps/browser-extension/terminal/update.ts",
+          "symbol": "createExtensionUpdater",
+          "role": "rule"
+        }
+      ],
+      "phase": "update"
+    },
+    {
+      "id": "extension-update-aggregate",
+      "type": "aggregate",
+      "domain": "update",
+      "text": "拡張の更新",
+      "invariants": [
+        "Store 管理の時だけ更新 API を使う",
+        "未解決の送信か開いている端末があれば延期する"
+      ],
+      "evidence": [
+        {
+          "path": "apps/browser-extension/terminal/update.ts",
+          "symbol": "createExtensionUpdater",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "extension-update-view",
+      "type": "readModel",
+      "domain": "update",
+      "text": "拡張の更新状態",
+      "evidence": [
+        {
+          "path": "apps/browser-extension/terminal/update.ts",
+          "symbol": "createExtensionUpdater",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "release-proof",
+      "type": "hotspot",
+      "domain": "update",
+      "text": "配布コードは公開・署名・更新成功の証明ではない",
+      "attach": {
+        "to": "update-command",
+        "pos": "below"
+      },
+      "note": "インストール場所と release 設定を検証する。実配布バージョン、署名済み A→B 更新は本モデルでは観測していない。Chrome ウェブストアは release:store で提出するが、審査結果と公開は外部で決まる。",
+      "evidence": [
+        {
+          "path": "apps/desktop/terminal/native-updates.cts",
+          "symbol": "createNativeUpdates",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "store-release-actor",
+      "type": "actor",
+      "domain": "update",
+      "text": "リリース担当",
+      "evidence": [
+        {
+          "path": "scripts/release.mts",
+          "symbol": "store",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "store-release-command",
+      "type": "command",
+      "domain": "update",
+      "text": "Chrome ウェブストアへ提出する（pnpm release:store）",
+      "evidence": [
+        {
+          "path": "scripts/chrome-web-store.mts",
+          "symbol": "submitToChromeWebStore",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "store-release-aggregate",
+      "type": "aggregate",
+      "domain": "update",
+      "text": "ストア提出",
+      "invariants": [
+        "製品バージョンと同じ版が提出済み・公開済みなら何もしない",
+        "審査中の別の版があれば提出しない",
+        "manifest.json がZIP直下にあるストア用ZIPだけを送る"
+      ],
+      "evidence": [
+        {
+          "path": "scripts/chrome-web-store.mts",
+          "symbol": "planStoreSubmission",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "store-release-event",
+      "type": "event",
+      "domain": "update",
+      "text": "ストア審査に提出した",
+      "evidence": [
+        {
+          "path": "scripts/chrome-web-store.mts",
+          "symbol": "submitToChromeWebStore",
+          "role": "rule"
+        }
+      ],
+      "phase": "prepare"
+    },
+    {
+      "id": "store-release-view",
+      "type": "readModel",
+      "domain": "update",
+      "text": "ストアの提出・公開状態",
+      "evidence": [
+        {
+          "path": "scripts/chrome-web-store.mts",
+          "symbol": "fetchStoreStatus",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "chrome-web-store",
+      "type": "external",
+      "domain": "update",
+      "text": "Chrome ウェブストア API v2",
+      "attach": {
+        "to": "store-release-command",
+        "pos": "below"
+      },
+      "evidence": [
+        {
+          "path": "scripts/chrome-web-store.mts",
+          "symbol": "STORE_API",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "store-review-hotspot",
+      "type": "hotspot",
+      "domain": "update",
+      "text": "審査結果と公開日は手元で決められない",
+      "attach": {
+        "to": "store-release-event",
+        "pos": "below"
+      },
+      "note": "審査に通ると自動で公開（DEFAULT_PUBLISH）。却下や審査中は release:store --status で見る。ストア版が Mac アプリより先に届くと「アプリの更新が必要」と出るため、Mac → Chrome → ストアの順で出す。",
+      "evidence": [
+        {
+          "path": "scripts/chrome-web-store.mts",
+          "symbol": "submitToChromeWebStore",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "brew-release-command",
+      "type": "command",
+      "domain": "update",
+      "text": "Homebrew Cask を最新版に合わせる（pnpm release:brew）",
+      "evidence": [
+        {
+          "path": "scripts/homebrew-cask.mts",
+          "symbol": "releaseHomebrewCask",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "brew-release-aggregate",
+      "type": "aggregate",
+      "domain": "update",
+      "text": "Homebrew Cask",
+      "invariants": [
+        "公開 DMG の size と SHA-512 が release.json と一致したときだけ版と sha256 を書き換える",
+        "製品版の Mac リリースが公開されるまで進めない",
+        "Cask の sha256 は公開 DMG の SHA-256 と一致する",
+        "DMG の中の Noscratch.app が nowly（3HFZ2J38BU）の公証済み署名を持つときだけ受け入れる",
+        "Cask は Noscratch.app を ~/Applications/Noscratch.app に入れる（管理者権限なし。/Applications には入れない）"
+      ],
+      "evidence": [
+        {
+          "path": "scripts/homebrew-cask.mts",
+          "symbol": "verifyCask",
+          "role": "rule"
+        },
+        {
+          "path": "scripts/homebrew-cask.mts",
+          "symbol": "APP_TARGET",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "brew-release-event",
+      "type": "event",
+      "domain": "update",
+      "text": "Homebrew Cask が新しい版を指した",
+      "evidence": [
+        {
+          "path": "scripts/homebrew-cask.mts",
+          "symbol": "verifyCask",
+          "role": "rule"
+        }
+      ],
+      "phase": "prepare"
+    },
+    {
+      "id": "homebrew-tap",
+      "type": "external",
+      "domain": "update",
+      "text": "公開 tap nowly-lab/homebrew-tap（毎時の更新ワークフロー）",
+      "attach": {
+        "to": "brew-release-command",
+        "pos": "below"
+      },
+      "evidence": [
+        {
+          "path": "scripts/homebrew-cask.mts",
+          "symbol": "TAP_REPOSITORY",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "brew-auto-update-hotspot",
+      "type": "hotspot",
+      "domain": "update",
+      "text": "Homebrew で入れたアプリも更新はアプリ自身に任せる",
+      "attach": {
+        "to": "brew-release-event",
+        "pos": "below"
+      },
+      "note": "Cask は auto_updates true。brew upgrade は --greedy のときだけ上げる。brew uninstall は slack-terminal stop で背景サービスを止め（アプリや拡張が再起動しない印を残す）、返信中のセッションも終わる。再インストール後はアプリの開始ボタンを一度押す。DMG で入れた Mac は --adopt で引き取る。入れ先は ~/Applications/Noscratch.app（--appdir は効かない）。DMG で /Applications に入れた Mac は先に ~/Applications へ移してから --adopt する（移さずに入れると二つ目のアプリが黙って入るので、Cask の caveats でも知らせる）。すでに Homebrew で /Applications に入っているアプリは入れ直すまでそのまま。",
+      "evidence": [
+        {
+          "path": "scripts/homebrew-cask.mts",
+          "symbol": "readCask",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "diagnostic-actor",
+      "type": "actor",
+      "domain": "diagnostic",
+      "text": "共有サービス",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/observability.cts",
+          "symbol": "sanitizeEvent",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "diagnostic-command",
+      "type": "command",
+      "domain": "diagnostic",
+      "text": "許可された障害コードを記録する",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/observability.cts",
+          "symbol": "sanitizeEvent",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "diagnostic-event",
+      "type": "event",
+      "domain": "diagnostic",
+      "text": "匿名化した $exception を PostHog へ通知した",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/observability.cts",
+          "symbol": "sanitizeEvent",
+          "role": "rule"
+        }
+      ],
+      "phase": "independent"
+    },
+    {
+      "id": "diagnostic-aggregate",
+      "type": "aggregate",
+      "domain": "diagnostic",
+      "text": "障害通知",
+      "invariants": [
+        "許可されたコードと固定の属性だけを送る",
+        "任意の例外本文・スタック・IP・位置情報は送らない"
+      ],
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/observability.cts",
+          "symbol": "sanitizeEvent",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "posthog",
+      "type": "external",
+      "domain": "diagnostic",
+      "text": "設定された PostHog（US）",
+      "attach": {
+        "to": "diagnostic-command",
+        "pos": "below"
+      },
+      "note": "トークン（phc_）が空なら送信しない。$exception のみ、人物プロファイル・GeoIP なし、送信ごとに乱数 distinct_id。",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/observability.cts",
+          "symbol": "createObservability",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "session-life-matrix",
+      "type": "hotspot",
+      "domain": "session",
+      "text": "ターミナルの存続の未定義組合せ",
+      "attach": {
+        "to": "stop-command",
+        "pos": "below"
+      },
+      "note": "次の組合せは独立した業務規則として未確定。コードのガード・副状態・呼び出し順に依存するため、禁止を推測しない：exited × exit, removed × exit, removed × stop, removed × idle, removed × input",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/sessions.cts",
+          "symbol": "createSessionManager",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "activity-life-matrix",
+      "type": "hotspot",
+      "domain": "session",
+      "text": "無操作判定の未定義組合せ",
+      "attach": {
+        "to": "idle-command",
+        "pos": "below"
+      },
+      "note": "次の組合せは独立した業務規則として未確定。コードのガード・副状態・呼び出し順に依存するため、禁止を推測しない：active × end, busy × start, idle × end, idle × time, unknown × end, unknown × input",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/activity.cts",
+          "symbol": "idleState",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "permission-life-matrix",
+      "type": "hotspot",
+      "domain": "permission",
+      "text": "一回のツール許可の未定義組合せ",
+      "attach": {
+        "to": "approval-command",
+        "pos": "below"
+      },
+      "note": "次の組合せは独立した業務規則として未確定。コードのガード・副状態・呼び出し順に依存するため、禁止を推測しない：admitted × allow, admitted × deny, admitted × invalidate, admitted × complete, waiting × mode, waiting × complete, executing × mode, executing × allow, executing × deny, executing × invalidate, rejected × mode, rejected × allow, rejected × deny, rejected × invalidate, rejected × complete, done × mode, done × allow, done × deny, done × invalidate, done × complete",
+      "evidence": [
+        {
+          "path": "apps/browser-extension/terminal/permissions.ts",
+          "symbol": "createPermissions",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "update-life-matrix",
+      "type": "hotspot",
+      "domain": "update",
+      "text": "Mac 更新の未定義組合せ",
+      "attach": {
+        "to": "update-command",
+        "pos": "below"
+      },
+      "note": "次の組合せは独立した業務規則として未確定。コードのガード・副状態・呼び出し順に依存するため、禁止を推測しない：unchecked × available, unchecked × download, unchecked × downloaded, unchecked × install, unchecked × busy, unchecked × error, unavailable × check, unavailable × available, unavailable × download, unavailable × downloaded, unavailable × install, unavailable × busy, unavailable × error, checking × check, checking × download, checking × downloaded, checking × install, checking × busy, checking × error, current × available, current × download, current × downloaded, current × install, current × busy, current × error, available × check, available × available, available × downloaded, available × install, available × busy, available × error, downloading × check, downloading × available, downloading × download, downloading × install, downloading × busy, downloading × error, downloaded × check, downloaded × available, downloaded × download, downloaded × downloaded, downloaded × busy, downloaded × error, deferred × check, deferred × available, deferred × download, deferred × downloaded, deferred × busy, deferred × error, installing × check, installing × available, installing × download, installing × downloaded, installing × install, error × check, error × available, error × download, error × downloaded, error × install, error × busy, error × error",
+      "evidence": [
+        {
+          "path": "apps/desktop/terminal/updater.cts",
+          "symbol": "createNativeUpdater",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "bridge-life-matrix",
+      "type": "hotspot",
+      "domain": "connection",
+      "text": "ブラウザーブリッジの復旧の未定義組合せ",
+      "attach": {
+        "to": "bridge-command",
+        "pos": "below"
+      },
+      "note": "次の組合せは独立した業務規則として未確定。コードのガード・副状態・呼び出し順に依存するため、禁止を推測しない：stopped × ready, stopped × failure, stopped × retry, stopped × stop, starting × start, starting × retry, starting × stop, ready × start, ready × ready, ready × retry, ready × stop, backoff × start, backoff × ready, backoff × stop, failed × start, failed × ready, failed × failure, failed × retry, failed × stop",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/browser-supervisor.cts",
+          "symbol": "createBrowserSupervisor",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "read-context-actor",
+      "type": "actor",
+      "domain": "capture",
+      "text": "返信用 LLM",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/provider-dispatch.cts",
+          "symbol": "createProviderDispatcher",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "read-context-command",
+      "type": "command",
+      "domain": "capture",
+      "text": "固定された会話の履歴を読む",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/provider-dispatch.cts",
+          "symbol": "createProviderDispatcher",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "read-context-event",
+      "type": "event",
+      "domain": "capture",
+      "text": "取得範囲付きの会話資料を返した",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/provider-dispatch.cts",
+          "symbol": "createProviderDispatcher",
+          "role": "rule"
+        }
+      ],
+      "phase": "draft"
+    },
+    {
+      "id": "read-context-aggregate",
+      "type": "aggregate",
+      "domain": "capture",
+      "text": "固定された返信先",
+      "invariants": [
+        "呼び出すたびに本人と返信先を照合する",
+        "対象を引数から差し替えさせない"
+      ],
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/provider-dispatch.cts",
+          "symbol": "createProviderDispatcher",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "read-context-view",
+      "type": "readModel",
+      "domain": "capture",
+      "text": "会話本文と部分取得の表示",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/provider-dispatch.cts",
+          "symbol": "createProviderDispatcher",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "acknowledge-actor",
+      "type": "actor",
+      "domain": "update",
+      "text": "送信履歴を確認した利用者",
+      "evidence": [
+        {
+          "path": "apps/browser-extension/terminal/update.ts",
+          "symbol": "createReceiptGuard",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "acknowledge-command",
+      "type": "command",
+      "domain": "update",
+      "text": "結果不明の送信を確認済みにする",
+      "note": "ランタイムの操作台帳の OUTCOME_UNKNOWN を成功に変える操作ではない。",
+      "evidence": [
+        {
+          "path": "apps/browser-extension/terminal/update.ts",
+          "symbol": "createReceiptGuard",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "acknowledge-event",
+      "type": "event",
+      "domain": "update",
+      "text": "拡張の未解決送信記録を消去した",
+      "note": "ランタイムの操作台帳の OUTCOME_UNKNOWN を成功に変える操作ではない。",
+      "evidence": [
+        {
+          "path": "apps/browser-extension/terminal/update.ts",
+          "symbol": "createReceiptGuard",
+          "role": "rule"
+        }
+      ],
+      "phase": "finish"
+    },
+    {
+      "id": "acknowledge-aggregate",
+      "type": "aggregate",
+      "domain": "update",
+      "text": "未解決の送信記録",
+      "invariants": [
+        "人が送信履歴を確認してから消去する",
+        "自動で再送しない"
+      ],
+      "evidence": [
+        {
+          "path": "apps/browser-extension/terminal/update.ts",
+          "symbol": "createReceiptGuard",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "acknowledge-view",
+      "type": "readModel",
+      "domain": "update",
+      "text": "更新を妨げる未解決送信件数",
+      "evidence": [
+        {
+          "path": "apps/browser-extension/terminal/update.ts",
+          "symbol": "createReceiptGuard",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "receipt-life-matrix",
+      "type": "hotspot",
+      "domain": "update",
+      "text": "拡張の送信結果受け渡しの未定義組合せ",
+      "attach": {
+        "to": "acknowledge-command",
+        "pos": "below"
+      },
+      "note": "次の組合せは独立した業務規則として未確定。コードのガード・副状態・呼び出し順に依存するため、禁止を推測しない：clear × returned, clear × lost, clear × ack",
+      "evidence": [
+        {
+          "path": "apps/browser-extension/terminal/update.ts",
+          "symbol": "createReceiptGuard",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "x-capture-actor",
+      "type": "actor",
+      "domain": "capture",
+      "text": "X の利用者",
+      "evidence": [
+        {
+          "path": "apps/browser-extension/terminal/x-context.ts",
+          "symbol": "xReplyCapture",
+          "role": "ui"
+        }
+      ]
+    },
+    {
+      "id": "x-capture-command",
+      "type": "command",
+      "domain": "capture",
+      "text": "ポストへのリプライ・引用、または投稿欄からのポストを始める",
+      "evidence": [
+        {
+          "path": "apps/browser-extension/terminal/x-context.ts",
+          "symbol": "xReplyCapture",
+          "role": "entry"
+        }
+      ]
+    },
+    {
+      "id": "x-capture-event",
+      "type": "event",
+      "domain": "capture",
+      "text": "種類付きで X の対象を照合した",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-providers/src/x.ts",
+          "symbol": "xProbe",
+          "role": "rule"
+        }
+      ],
+      "phase": "start"
+    },
+    {
+      "id": "x-capture-aggregate",
+      "type": "aggregate",
+      "domain": "capture",
+      "text": "X の返信先キャプチャ",
+      "invariants": [
+        "ログイン中のハンドル・ポスト ID・押したボタンの種類を照合する",
+        "ポスト（新規投稿）は元のポストを持たない"
+      ],
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/reply-contracts.cts",
+          "symbol": "XContext",
+          "role": "rule"
+        },
+        {
+          "path": "packages/slack-terminal-providers/src/x.ts",
+          "symbol": "xProbe",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "x-capture-view",
+      "type": "readModel",
+      "domain": "capture",
+      "text": "各ポストの「LLMでリプライ」「LLMで引用」と投稿欄の「LLMでポスト」",
+      "attach": {
+        "to": "x-capture-actor",
+        "pos": "below"
+      },
+      "evidence": [
+        {
+          "path": "apps/browser-extension/terminal/x-context.ts",
+          "symbol": "ctas",
+          "role": "ui"
+        }
+      ]
+    },
+    {
+      "id": "x-dom-hotspot",
+      "type": "hotspot",
+      "domain": "capture",
+      "text": "X の画面構造（data-testid）は予告なく変わる",
+      "attach": {
+        "to": "x-capture-event",
+        "pos": "below"
+      },
+      "evidence": [
+        {
+          "path": "apps/browser-extension/terminal/x-context.ts",
+          "symbol": "data-testid",
+          "role": "source"
+        }
+      ]
+    },
+    {
+      "id": "gmail-send-hotspot",
+      "type": "hotspot",
+      "domain": "send",
+      "text": "Gmail は画面のボタンを自動で押して送る（利用者の選択）。画面構造の変化で壊れうる。送信ボタンを押す前の失敗では押さずに返信欄を残し、押した後に送信済みの表示を確かめられなければ結果不明にする",
+      "attach": {
+        "to": "send-command",
+        "pos": "below"
+      },
+      "note": "選んだメールの「その他のメッセージ オプション」から「全員に返信」（無ければ「返信」）を開き、返信欄の返信先メール ID とスレッド ID が束縛先と一致することを確かめてから本文を貼り付ける。送った後 Gmail の「元に戻す」が出ている間は Gmail 側で取り消せる。",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-providers/src/gmail.ts",
+          "symbol": "gmailSend",
+          "role": "rule"
+        },
+        {
+          "path": "apps/browser-extension/terminal/execute.ts",
+          "symbol": "gmail__send_message",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "teams-send-hotspot",
+      "type": "hotspot",
+      "domain": "send",
+      "text": "Teams は開いているチャットの入力欄に貼り付けて送信ボタンを押す。押す前に、開いているチャットが束縛先と同じこと・入力欄が空であることを確かめる。押した後にサーバーの ID が付いた自分のメッセージを確かめられなければ結果不明にする",
+      "attach": {
+        "to": "send-command",
+        "pos": "below"
+      },
+      "note": "Teams は URL に会話 ID が無いので、送信ボタンの data-track-thread-id と左の一覧で選ばれているチャットの ID で照合する。選んだメッセージは引用しない（利用者の選択）。",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-providers/src/teams.ts",
+          "symbol": "teamsSend",
+          "role": "rule"
+        },
+        {
+          "path": "apps/browser-extension/terminal/teams-context.ts",
+          "symbol": "teamsReplyCapture",
+          "role": "source"
+        }
+      ]
+    },
+    {
+      "id": "x-compose-actor",
+      "type": "actor",
+      "domain": "send",
+      "text": "Mac アプリで「Xの投稿画面を開く」を押した利用者（X）",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/replies.cts",
+          "symbol": "xPrompt",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "x-compose-command",
+      "type": "command",
+      "domain": "send",
+      "text": "確定した本文で X の投稿画面を開く",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-providers/src/x.ts",
+          "symbol": "xOpenComposer",
+          "role": "entry"
+        }
+      ]
+    },
+    {
+      "id": "x-compose-event",
+      "type": "event",
+      "domain": "send",
+      "text": "本文入りの X 投稿画面を開いた（リプライ・ポストは新しいタブの公式投稿画面、引用は同じ画面の引用ダイアログ）",
+      "evidence": [
+        {
+          "path": "apps/browser-extension/terminal/x-composer.ts",
+          "symbol": "openXComposer",
+          "role": "rule"
+        }
+      ],
+      "phase": "send"
+    },
+    {
+      "id": "x-compose-aggregate",
+      "type": "aggregate",
+      "domain": "send",
+      "text": "X の投稿下書き",
+      "invariants": [
+        "種類は束縛先で固定する",
+        "リプライ・ポストは x.com/intent/post の text・in_reply_to だけを使う",
+        "引用は束縛したポストのリポスト→「引用する」を押して本文を貼り付け、一致を確かめる",
+        "本文は 4000 文字まで"
+      ],
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-providers/src/x.ts",
+          "symbol": "xIntentUrl",
+          "role": "rule"
+        },
+        {
+          "path": "apps/browser-extension/terminal/x-composer.ts",
+          "symbol": "parseXIntent",
+          "role": "rule"
+        },
+        {
+          "path": "packages/slack-terminal-providers/src/x.ts",
+          "symbol": "xOpenQuoteDialog",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "x-posted-hotspot",
+      "type": "hotspot",
+      "domain": "send",
+      "text": "X で実際に投稿されたかは記録しない（台帳は「開いた」まで）",
+      "attach": {
+        "to": "x-compose-event",
+        "pos": "below"
+      },
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/operation-ledger.cts",
+          "symbol": "begin",
+          "role": "persistence"
+        }
+      ]
+    },
+    {
+      "id": "x-quote-hotspot",
+      "type": "hotspot",
+      "domain": "send",
+      "text": "引用は X 画面のボタンを自動で押す（利用者の選択）。画面構造の変化で壊れうる。引用ダイアログの間は URL が /compose/post になり、カードは一時的に畳まれる",
+      "attach": {
+        "to": "x-compose-command",
+        "pos": "below"
+      },
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-providers/src/x.ts",
+          "symbol": "xOpenQuoteDialog",
+          "role": "rule"
+        },
+        {
+          "path": "apps/browser-extension/terminal/execute.ts",
+          "symbol": "compose/post",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "ime-hotspot",
+      "type": "hotspot",
+      "domain": "session",
+      "text": "Slack 内の拡張ターミナルで英数・かなキーの切り替えが効かない（未解決）",
+      "attach": {
+        "to": "control-view",
+        "pos": "below"
+      },
+      "note": "2026-11-09 の調査：かなキーは xterm に届き、既定動作は止められていない。同じ拡張の枠でも普通の入力欄は切り替わる。拡張なしの Chrome では、素の xterm を普通のページに置いても、別オリジンの枠に置いても切り替わる。残る候補は「拡張のページであること」か「Slack の中であること」。切り分けには実機のキー入力が要るため、別の作業として扱う。"
+    },
+    {
+      "id": "tab-actor",
+      "type": "actor",
+      "domain": "session",
+      "text": "返信を始めたタブを見失った利用者"
+    },
+    {
+      "id": "tab-view",
+      "type": "readModel",
+      "domain": "session",
+      "text": "拡張サイドパネルの実行中 LLM 一覧（サービス・ワークスペース名・元タブの有無。本文は保存しない）",
+      "attach": {
+        "to": "tab-command",
+        "pos": "above"
+      },
+      "note": "ランタイムの実行中セッションと照らし合わせて表示する。照らし合わせられないときは「状態を確認できません」と出し、開き直しは出さない。",
+      "evidence": [
+        {
+          "path": "apps/browser-extension/terminal/popup.ts",
+          "symbol": "renderReplySessions",
+          "role": "ui"
+        }
+      ]
+    },
+    {
+      "id": "tab-command",
+      "type": "command",
+      "domain": "session",
+      "text": "返信を始めたタブに戻る",
+      "evidence": [
+        {
+          "path": "apps/browser-extension/terminal/reply-tabs.ts",
+          "symbol": "focusReplyTab",
+          "role": "entry"
+        }
+      ]
+    },
+    {
+      "id": "tab-event",
+      "type": "event",
+      "domain": "session",
+      "text": "返信を始めたタブとウィンドウを前面に出した",
+      "phase": "draft"
+    },
+    {
+      "id": "reopen-command",
+      "type": "command",
+      "domain": "session",
+      "text": "閉じた会話を新しいタブで開き直す",
+      "evidence": [
+        {
+          "path": "apps/browser-extension/terminal/reply-tabs.ts",
+          "symbol": "reopenReplyConversation",
+          "role": "entry"
+        }
+      ]
+    },
+    {
+      "id": "reopen-event",
+      "type": "event",
+      "domain": "session",
+      "text": "会話を新しいタブで開き直した",
+      "phase": "draft"
+    },
+    {
+      "id": "rebind-policy",
+      "type": "policy",
+      "domain": "session",
+      "execution": "async",
+      "text": "開き直したタブに同じメッセージが表示されたら（2 分まで待つ）",
+      "note": "読み込み途中の一致しない結果は待つ。2分たっても一致しなければ元の記録を残して知らせる。別のサービス・ワークスペースならすぐ失敗にする。開き直しは1件につき1つだけ。",
+      "evidence": [
+        {
+          "path": "apps/browser-extension/terminal/inline-panel-registry.ts",
+          "symbol": "adoptions",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "rebind-command",
+      "type": "command",
+      "domain": "session",
+      "text": "返信セッションのタブを付け替える",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/extension-bridge.cts",
+          "symbol": "reply-rebind",
+          "role": "contract"
+        }
+      ]
+    },
+    {
+      "id": "rebind-aggregate",
+      "type": "aggregate",
+      "domain": "session",
+      "text": "返信セッション",
+      "invariants": [
+        "新しいタブで読んだ固定先（アカウント・会話・メッセージ）が元と一致する時だけ付け替える",
+        "元のタブが閉じている時だけ付け替える"
+      ],
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/sessions.cts",
+          "symbol": "rebindReplyTab",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "rebind-event",
+      "type": "event",
+      "domain": "session",
+      "text": "返信セッションを新しいタブにつなぎ直した",
+      "phase": "draft"
+    },
+    {
+      "id": "rebind-hotspot",
+      "type": "hotspot",
+      "domain": "session",
+      "text": "開き直した画面に元のメッセージが表示されないと、メッセージ横にターミナルを置けない",
+      "attach": {
+        "to": "rebind-event",
+        "pos": "below"
+      },
+      "note": "Slack などは一覧を仮想化しているため、古いメッセージは表示されないことがある。その場合はポップアップに状態を出し、Mac アプリからも操作できる。"
+    },
+    {
+      "id": "chip-view",
+      "type": "readModel",
+      "domain": "reply",
+      "text": "メッセージ下の状態表示（対話中・アプリで開く・終了）",
+      "evidence": [
+        {
+          "path": "apps/browser-extension/terminal/inline-panels.ts",
+          "symbol": "renderStatusChip",
+          "role": "ui"
+        }
+      ],
+      "note": "埋め込みターミナルは廃止。Gmail の横パネルも同じ表示にする。"
+    },
+    {
+      "id": "reveal-policy",
+      "type": "policy",
+      "domain": "session",
+      "execution": "async",
+      "text": "返信セッションを開始したら",
+      "evidence": [
+        {
+          "path": "apps/desktop/terminal/reveal.cts",
+          "symbol": "createRevealController",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "reveal-command",
+      "type": "command",
+      "domain": "session",
+      "text": "その会話を選んだ状態で Mac アプリを前面に出す",
+      "evidence": [
+        {
+          "path": "apps/desktop/terminal/reveal.cts",
+          "symbol": "createRevealController",
+          "role": "rule"
+        },
+        {
+          "path": "packages/slack-terminal-runtime/src/contracts.cts",
+          "symbol": "reply-reveal",
+          "role": "contract"
+        }
+      ]
+    },
+    {
+      "id": "reveal-aggregate",
+      "type": "aggregate",
+      "domain": "session",
+      "text": "前面表示",
+      "invariants": [
+        "自動の前面表示は同じセッションで 1 回だけ",
+        "再接続時の一覧の読み直しでは前面に出さない",
+        "メニューバーの >_ は実行中のセッションがある間だけ動かす"
+      ],
+      "evidence": [
+        {
+          "path": "apps/desktop/terminal/reveal.cts",
+          "symbol": "createRevealController",
+          "role": "rule"
+        },
+        {
+          "path": "apps/desktop/terminal/tray-activity.cts",
+          "symbol": "createTrayActivity",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "reveal-event",
+      "type": "event",
+      "domain": "session",
+      "text": "会話を選んだ状態でアプリを前面に出し、メニューバーの >_ を実行中表示にした",
+      "evidence": [
+        {
+          "path": "apps/desktop/terminal/desktop.cts",
+          "symbol": "revealSession",
+          "role": "rule"
+        }
+      ],
+      "phase": "start"
+    },
+    {
+      "id": "chip-actor",
+      "type": "actor",
+      "domain": "session",
+      "text": "ブラウザーの利用者（アプリで開く）",
+      "evidence": [
+        {
+          "path": "apps/browser-extension/terminal/inline-panels.ts",
+          "symbol": "renderStatusChip",
+          "role": "ui"
+        }
+      ]
+    },
+    {
+      "id": "pending-command",
+      "type": "command",
+      "domain": "send",
+      "text": "送信を依頼する",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/mcp-gateway.mts",
+          "symbol": "AWAITING_USER_CONFIRMATION",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "pending-aggregate",
+      "type": "aggregate",
+      "domain": "send",
+      "text": "送信待ち",
+      "invariants": [
+        "1 セッション 1 件。新しい依頼は前の依頼を置き換える",
+        "送信中の新しい依頼は受けない（ALREADY_SENDING）",
+        "セッションが終了したら待っている依頼を捨てる",
+        "LLM にはすぐ「確認待ち」を返し、自分では送らない",
+        "本文は空でなく、X は 4000 文字・ほかは 40000 文字まで",
+        "確定できるのは Mac アプリの利用者と、利用者の Claude Code（Noscratch MCP）だけ。返信用 LLM からは MCP が見えない"
+      ],
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/pending-sends.cts",
+          "symbol": "createPendingSends",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "pending-event",
+      "type": "event",
+      "domain": "send",
+      "text": "送信待ちに登録した",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/pending-sends.cts",
+          "symbol": "createPendingSends",
+          "role": "rule"
+        }
+      ],
+      "phase": "send"
+    },
+    {
+      "id": "pending-view",
+      "type": "readModel",
+      "domain": "send",
+      "text": "送信待ちの間ターミナルの場所を覆う送信確認（本文を直せる）と一覧の「送信待ち」",
+      "evidence": [
+        {
+          "path": "apps/desktop/terminal/SendBar.tsx",
+          "symbol": "SendBar",
+          "role": "ui"
+        }
+      ],
+      "note": "送信待ちの間はターミナルを隠し、その場所いっぱいに送信確認を出す。ターミナルは下で動いたままで大きさも変えない。本文は読みやすい幅（最大 760px）で欄いっぱいに表示し、長ければスクロールする。取り消しか送信の結果でターミナルに戻る。 表示時は本文ではなく送信確認の欄にフォーカスし、⌘Enter で送信、esc で取り消す（日本語変換中は無視）。"
+    },
+    {
+      "id": "confirm-actor",
+      "type": "actor",
+      "domain": "send",
+      "text": "Mac アプリの利用者",
+      "evidence": [
+        {
+          "path": "apps/desktop/terminal/SendBar.tsx",
+          "symbol": "SendBar",
+          "role": "ui"
+        }
+      ]
+    },
+    {
+      "id": "cancel-command",
+      "type": "command",
+      "domain": "send",
+      "text": "送信待ちを取り消す",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/pending-sends.cts",
+          "symbol": "cancel",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "cancel-event",
+      "type": "event",
+      "domain": "send",
+      "text": "送信待ちを取り消した",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/pending-sends.cts",
+          "symbol": "cancel",
+          "role": "rule"
+        }
+      ],
+      "phase": "send"
+    },
+    {
+      "id": "app-tab-actor",
+      "type": "actor",
+      "domain": "session",
+      "text": "Mac アプリの利用者（元のタブを開く）",
+      "evidence": [
+        {
+          "path": "apps/desktop/terminal/App.tsx",
+          "symbol": "TerminalApp",
+          "role": "ui"
+        }
+      ]
+    },
+    {
+      "id": "app-tab-command",
+      "type": "command",
+      "domain": "session",
+      "text": "アプリから元のタブを開く",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/contracts.cts",
+          "symbol": "reply-focus-tab",
+          "role": "contract"
+        },
+        {
+          "path": "apps/browser-extension/terminal/worker.ts",
+          "symbol": "reply-focus-tab",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "app-tab-hotspot",
+      "type": "hotspot",
+      "domain": "session",
+      "text": "元のタブが閉じていると開けない（開き直しは拡張のサイドパネルだけ）",
+      "attach": {
+        "to": "app-tab-command",
+        "pos": "below"
+      }
+    },
+    {
+      "id": "label-hotspot",
+      "type": "hotspot",
+      "domain": "reply",
+      "text": "Slack・Chatwork はキャプチャにチャンネル名・ルーム名がなく、一覧の会話名はワークスペース名になる",
+      "attach": {
+        "to": "chip-view",
+        "pos": "below"
+      },
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/reply-directory.cts",
+          "symbol": "createReplyDirectory",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "connect-location-rejected-event",
+      "type": "event",
+      "domain": "connection",
+      "text": "まだ許可されていない拡張からの接続を Chrome が拒否した",
+      "evidence": [
+        {
+          "path": "apps/browser-extension/terminal/connection-errors.ts",
+          "symbol": "nativeMessagingCode",
+          "role": "rule"
+        },
+        {
+          "path": "apps/browser-extension/terminal/bridge.ts",
+          "symbol": "nativeMessagingCode",
+          "role": "rule"
+        }
+      ],
+      "phase": "prepare"
+    },
+    {
+      "id": "connect-location-view",
+      "type": "readModel",
+      "domain": "connection",
+      "text": "Noscratch アプリの起動を確かめ、少し待って接続を再確認する案内",
+      "evidence": [
+        {
+          "path": "apps/browser-extension/terminal/connection-errors.ts",
+          "symbol": "EXTENSION_NOT_ALLOWED_MESSAGE",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "allow-policy",
+      "type": "policy",
+      "domain": "connection",
+      "execution": "async",
+      "text": "Chrome のプロファイルの拡張設定が変わったら",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/extension-discovery.cts",
+          "symbol": "watchChromeExtensions",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "allow-command",
+      "type": "command",
+      "domain": "connection",
+      "text": "許可する拡張を更新する",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/extension-discovery.cts",
+          "symbol": "syncNativeHostOrigins",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "allow-aggregate",
+      "type": "aggregate",
+      "domain": "connection",
+      "text": "許可する拡張の一覧",
+      "invariants": [
+        "展開して読み込まれた拡張は、manifest の名前が Noscratch で、読み込んだフォルダーの実パスから計算した ID が Chrome の記録と一致するときだけ加える",
+        "Chrome ウェブストアなどからインストールされた拡張は自動では加えない",
+        "Chrome への登録（allowed_origins）・サービスの WebSocket・ブラウザーブリッジは同じ一覧を使う"
+      ],
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/extension-origins.cts",
+          "symbol": "allowedExtensionIds",
+          "role": "rule"
+        },
+        {
+          "path": "packages/slack-terminal-runtime/src/extension-discovery.cts",
+          "symbol": "discoverChromeExtensionIds",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "allow-event",
+      "type": "event",
+      "domain": "connection",
+      "text": "許可する拡張の一覧を更新した",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/extension-discovery.cts",
+          "symbol": "syncNativeHostOrigins",
+          "role": "rule"
+        },
+        {
+          "path": "packages/slack-terminal-runtime/src/browser-supervisor.cts",
+          "symbol": "allowedExtensionIds",
+          "role": "rule"
+        }
+      ],
+      "phase": "prepare"
+    },
+    {
+      "id": "allow-hotspot",
+      "type": "hotspot",
+      "domain": "connection",
+      "text": "Chrome の内部ファイル（Secure Preferences）の形式に依存し、名前が Noscratch の展開済み拡張なら許可される",
+      "attach": {
+        "to": "allow-aggregate",
+        "pos": "below"
+      },
+      "note": "Chrome は拡張設定を最大 10 秒ほど遅れて書く。その間の接続は拒否され、再確認で通る。Chrome 以外の Chromium 系ブラウザーは対象外。名前だけで見分けるので、開発者モードで同名の拡張を読み込めば許可される（~/Noscratch/Noscratch-Chrome に置く場合と同じ程度の前提）。 拡張に渡す端末トークンは「拡張用」で、返信の開始・自分の返信の停止・返信設定・準備確認・一覧（自分の返信だけ）しか使えない。シェルの作成や入力、ほかのセッションの出力は受け取れない（2026-12-01 セキュリティ監査）。",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/extension-discovery.cts",
+          "symbol": "discoverChromeExtensionIds",
+          "role": "rule"
+        },
+        {
+          "path": "packages/slack-terminal-runtime/src/server.cts",
+          "symbol": "issueExtensionDevice",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "chrome-prefs-event",
+      "type": "event",
+      "domain": "connection",
+      "text": "Chrome のプロファイルの拡張設定が書き換わった",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/extension-discovery.cts",
+          "symbol": "watchChromeExtensions",
+          "role": "rule"
+        }
+      ],
+      "phase": "prepare"
+    },
+    {
+      "id": "page-analytics",
+      "type": "external",
+      "domain": "update",
+      "text": "Google アナリティクス 4 と Google タグ マネージャー（配布サイトの閲覧計測。本番ホストのみ）",
+      "attach": {
+        "to": "download-view",
+        "pos": "above"
+      },
+      "evidence": [
+        {
+          "path": "apps/landing/src/google-tags.ts",
+          "symbol": "googleTagsSnippet",
+          "role": "contract"
+        },
+        {
+          "path": "apps/landing/app/layout.tsx",
+          "symbol": "GoogleTags",
+          "role": "ui"
+        },
+        {
+          "path": "apps/landing/src/google-tags.test.ts",
+          "symbol": "GA4 and GTM use the noscratch property",
+          "role": "test"
+        }
+      ]
+    },
+    {
+      "id": "diagnostic-timing-hotspot",
+      "type": "hotspot",
+      "domain": "diagnostic",
+      "text": "障害通知はどの段階でも起き得る。返信との一意な前後は決めない",
+      "attach": {
+        "to": "diagnostic-event",
+        "pos": "above"
+      },
+      "note": "随時の列は時刻未確定の処理の置き場であり、作業終了や更新後に限る意味ではない。"
+    },
+    {
+      "id": "dev-actor",
+      "type": "actor",
+      "domain": "diagnostic",
+      "text": "開発者"
+    },
+    {
+      "id": "dev-command",
+      "type": "command",
+      "domain": "diagnostic",
+      "text": "チェックアウトから開発モードで起動する（pnpm dev）",
+      "evidence": [
+        {
+          "path": "apps/desktop/dev-terminal.mts",
+          "symbol": "offlineEnv",
+          "role": "rule"
+        },
+        {
+          "path": "apps/desktop/dev-terminal.mts",
+          "symbol": "startService",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "npx-dev-command",
+      "type": "command",
+      "domain": "diagnostic",
+      "text": "GitHub から npx で開発モードを起動する（npx -y github:nowly-lab/noscratch）",
+      "evidence": [
+        {
+          "path": "bin/noscratch-dev.mjs",
+          "symbol": "decideCheckout",
+          "role": "rule"
+        },
+        {
+          "path": "bin/noscratch-dev.mjs",
+          "symbol": "readPnpm",
+          "role": "rule"
+        }
+      ],
+      "changed": true
+    },
+    {
+      "id": "npx-bin-cache-hotspot",
+      "type": "hotspot",
+      "domain": "diagnostic",
+      "text": "npx は最初に取得した起動スクリプトを Mac に残し続けることがある。起動スクリプトは clone と pnpm への引き渡しだけにして、開発モードの中身はチェックアウト側に置く",
+      "attach": {
+        "to": "npx-dev-command",
+        "pos": "below"
+      },
+      "evidence": [
+        {
+          "path": "bin/noscratch-dev.mjs",
+          "symbol": "decideCheckout",
+          "role": "rule"
+        }
+      ],
+      "changed": true
+    },
+    {
+      "id": "offline-aggregate",
+      "type": "aggregate",
+      "domain": "diagnostic",
+      "text": "開発モードの子プロセス",
+      "invariants": [
+        "すべての子プロセスは NOSCRATCH_OFFLINE=1 で動き、NOSCRATCH_POSTHOG_TOKEN を持たない",
+        "障害通知・更新フィード・ストアリンクは止まり、Electron は loopback 以外の名前を解決しない",
+        "サーバーを起動するのは pnpm dev だけ。アプリは起動済みのサーバーにつなぐだけで、自分で起こしたのではないサーバーは止めてから起動し直す"
+      ],
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/observability.cts",
+          "symbol": "offlineMode",
+          "role": "rule"
+        },
+        {
+          "path": "apps/desktop/terminal/native-updates.cts",
+          "symbol": "createNativeUpdates",
+          "role": "rule"
+        },
+        {
+          "path": "packages/slack-terminal-runtime/src/observability.cts",
+          "symbol": "OFFLINE_HOST_RESOLVER_RULES",
+          "role": "rule"
+        },
+        {
+          "path": "apps/desktop/terminal/service-client.cts",
+          "symbol": "attachOnlyService",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "dev-event",
+      "type": "event",
+      "domain": "diagnostic",
+      "text": "外部に何も送らない開発モードで起動した",
+      "evidence": [
+        {
+          "path": "apps/desktop/dev-terminal.mts",
+          "symbol": "startService",
+          "role": "rule"
+        },
+        {
+          "path": "apps/desktop/check-offline.mts",
+          "symbol": "SANDBOX_PROFILE",
+          "role": "rule"
+        }
+      ],
+      "phase": "independent"
+    },
+    {
+      "id": "offline-outbound-hotspot",
+      "type": "hotspot",
+      "domain": "diagnostic",
+      "text": "開発モードでも、利用者が動かす Slack などのページ、利用者が起動する Claude Code / Codex CLI、pnpm install と Electron 本体の初回ダウンロードは外部と通信する",
+      "attach": {
+        "to": "dev-event",
+        "pos": "below"
+      },
+      "evidence": [
+        {
+          "path": "apps/desktop/check-offline.mts",
+          "symbol": "SANDBOX_PROFILE",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "retired-launcher-hotspot",
+      "type": "hotspot",
+      "domain": "update",
+      "text": "取り下げた npx / curl の起動コマンド: npx は取得したパッケージを各 Mac に残し続けるため、/run.sh は終了の案内だけを出すスクリプトとして配り続ける（/noscratch.tgz は 410）",
+      "attach": {
+        "to": "download-aggregate",
+        "pos": "below"
+      },
+      "evidence": [
+        {
+          "path": "apps/landing/src/launcher.ts",
+          "symbol": "serveLauncher",
+          "role": "rule"
+        },
+        {
+          "path": "apps/landing/src/launcher.ts",
+          "symbol": "serveRetiredLauncherPackage",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "mcp-list-view",
+      "type": "readModel",
+      "domain": "send",
+      "text": "Claude Code の一覧（返信中のセッションと送信待ち・本文つき）",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/management-mcp.mts",
+          "symbol": "createManagementMcpServer",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "mcp-confirm-actor",
+      "type": "actor",
+      "domain": "send",
+      "text": "利用者の Claude Code（Noscratch MCP）",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/management-mcp.mts",
+          "symbol": "createManagementMcpServer",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "mcp-screen-view",
+      "type": "readModel",
+      "domain": "session",
+      "text": "Claude Code で読む返信 AI の画面（文字）",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/management-mcp.mts",
+          "symbol": "createManagementMcpServer",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "mcp-session-actor",
+      "type": "actor",
+      "domain": "session",
+      "text": "利用者の Claude Code（指示を打つ・終了する）",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/management-mcp.mts",
+          "symbol": "createManagementMcpServer",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "mcp-setup-actor",
+      "type": "actor",
+      "domain": "setup",
+      "text": "利用者の Claude Code（ロールを選ぶ・足す）",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/management-mcp.mts",
+          "symbol": "createManagementMcpServer",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "mcp-origin-hotspot",
+      "type": "hotspot",
+      "domain": "send",
+      "text": "管理用の鍵が Mac アプリと共通なので、送信が Mac アプリからか Claude Code からかをサービスは区別できない。Claude Code の道具の許可を「いつも許可」にすると送信前に人が見ない",
+      "attach": {
+        "to": "mcp-confirm-actor",
+        "pos": "above"
+      }
+    },
+    {
+      "id": "mcp-not-running-hotspot",
+      "type": "hotspot",
+      "domain": "connection",
+      "text": "Noscratch が動いていないと MCP は自分で起動せず「Noscratch アプリを起動してください」と返す",
+      "attach": {
+        "to": "connect-actor",
+        "pos": "below"
+      }
+    },
+    {
+      "id": "attach-command",
+      "type": "command",
+      "domain": "send",
+      "text": "送信確認で添付ファイルを足す・外す（LLM が返信フォルダのファイルを挙げる、利用者が選ぶ・ドロップする）",
+      "note": "添付は Slack のみ。ほかのサービスでは追加ボタンを無効にし、LLM のツールにも添付引数を出さない。",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/pending-sends.cts",
+          "symbol": "attach",
+          "role": "rule"
+        },
+        {
+          "path": "apps/desktop/terminal/SendBar.tsx",
+          "symbol": "SendBar",
+          "role": "source"
+        }
+      ]
+    },
+    {
+      "id": "attach-aggregate",
+      "type": "aggregate",
+      "domain": "send",
+      "text": "送信待ちの添付ファイル",
+      "invariants": [
+        "1 回の送信で 10 ファイル・合計 25 MB まで",
+        "LLM が挙げられるのは返信フォルダ内の通常ファイルだけ（隠しファイル・隠しフォルダ・フォルダ外を指すリンクは拒否）。利用者が選んだファイルはどこでもよい",
+        "載せた時点の大きさと SHA-256 を記録し、送信の直前に読み直して一致しなければ送らない（ATTACHMENT_CHANGED）",
+        "ファイルの中身は送信を押すまで読み出して運ばない。ログと障害通知にファイル名も中身も出さない",
+        "何も送られていないと確かな失敗（拡張の更新が必要・アップロード失敗・拡張での拒否）では送信確認を残し、直した本文とファイルのまま送り直せる（試行ごとに別の台帳の操作）。送れたか分からないときは残さず、自動で送り直さない"
+      ],
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/attachments.cts",
+          "symbol": "createAttachments",
+          "role": "rule"
+        },
+        {
+          "path": "packages/slack-terminal-runtime/src/pending-sends.cts",
+          "symbol": "notSent",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "attach-event",
+      "type": "event",
+      "domain": "send",
+      "text": "添付ファイルが送信確認に載った・外れた",
+      "phase": "send",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/pending-sends.cts",
+          "symbol": "attach",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "id": "attach-hotspot",
+      "type": "hotspot",
+      "domain": "send",
+      "text": "Chatwork / Gmail / Teams / X の添付は後続リリース（それぞれ別 PR）。古い Chrome 拡張は添付つき送信を知らないので、送る前に拡張の対応を確かめ、未対応なら台帳に記録せず「拡張の更新が必要」で止める",
+      "attach": {
+        "to": "attach-command",
+        "pos": "below"
+      },
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-providers/manifest.json",
+          "symbol": "slack__send_files",
+          "role": "contract"
+        }
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "from": "setup-actor",
+      "to": "setup-command",
+      "kind": "flow"
+    },
+    {
+      "from": "setup-command",
+      "to": "setup-aggregate",
+      "kind": "flow"
+    },
+    {
+      "from": "setup-aggregate",
+      "to": "setup-event",
+      "kind": "flow"
+    },
+    {
+      "from": "setup-event",
+      "to": "setup-view",
+      "kind": "result"
+    },
+    {
+      "from": "readiness-actor",
+      "to": "readiness-command",
+      "kind": "flow"
+    },
+    {
+      "from": "readiness-command",
+      "to": "readiness-aggregate",
+      "kind": "flow"
+    },
+    {
+      "from": "readiness-aggregate",
+      "to": "readiness-event",
+      "kind": "flow"
+    },
+    {
+      "from": "readiness-event",
+      "to": "readiness-view",
+      "kind": "result"
+    },
+    {
+      "from": "folder-actor",
+      "to": "folder-command",
+      "kind": "flow"
+    },
+    {
+      "from": "folder-command",
+      "to": "folder-aggregate",
+      "kind": "flow"
+    },
+    {
+      "from": "folder-aggregate",
+      "to": "folder-event",
+      "kind": "flow"
+    },
+    {
+      "from": "folder-event",
+      "to": "folder-view",
+      "kind": "result"
+    },
+    {
+      "from": "connect-actor",
+      "to": "connect-command",
+      "kind": "flow"
+    },
+    {
+      "from": "connect-command",
+      "to": "connect-aggregate",
+      "kind": "flow"
+    },
+    {
+      "from": "connect-aggregate",
+      "to": "connect-event",
+      "kind": "flow"
+    },
+    {
+      "from": "connect-event",
+      "to": "connect-view",
+      "kind": "result"
+    },
+    {
+      "from": "bridge-actor",
+      "to": "bridge-command",
+      "kind": "flow"
+    },
+    {
+      "from": "bridge-command",
+      "to": "bridge-aggregate",
+      "kind": "flow"
+    },
+    {
+      "from": "bridge-aggregate",
+      "to": "bridge-event",
+      "kind": "flow"
+    },
+    {
+      "from": "bridge-event",
+      "to": "bridge-view",
+      "kind": "result"
+    },
+    {
+      "from": "connect-event",
+      "to": "bridge-actor",
+      "kind": "flow"
+    },
+    {
+      "from": "capture-actor",
+      "to": "capture-command",
+      "kind": "flow"
+    },
+    {
+      "from": "capture-command",
+      "to": "capture-aggregate",
+      "kind": "flow"
+    },
+    {
+      "from": "capture-aggregate",
+      "to": "capture-event",
+      "kind": "flow"
+    },
+    {
+      "from": "capture-event",
+      "to": "capture-view",
+      "kind": "result"
+    },
+    {
+      "from": "start-actor",
+      "to": "start-command",
+      "kind": "flow"
+    },
+    {
+      "from": "start-command",
+      "to": "start-aggregate",
+      "kind": "flow"
+    },
+    {
+      "from": "start-aggregate",
+      "to": "start-event",
+      "kind": "flow"
+    },
+    {
+      "from": "start-event",
+      "to": "start-view",
+      "kind": "result"
+    },
+    {
+      "from": "capture-event",
+      "to": "start-actor",
+      "kind": "flow"
+    },
+    {
+      "from": "start-event",
+      "to": "draft-policy",
+      "kind": "flow"
+    },
+    {
+      "from": "draft-policy",
+      "to": "draft-command",
+      "kind": "flow"
+    },
+    {
+      "from": "draft-command",
+      "to": "draft-event",
+      "kind": "flow"
+    },
+    {
+      "from": "draft-event",
+      "to": "draft-view",
+      "kind": "result"
+    },
+    {
+      "from": "permission-actor",
+      "to": "permission-command",
+      "kind": "flow"
+    },
+    {
+      "from": "permission-command",
+      "to": "permission-aggregate",
+      "kind": "flow"
+    },
+    {
+      "from": "permission-aggregate",
+      "to": "permission-event",
+      "kind": "flow"
+    },
+    {
+      "from": "permission-event",
+      "to": "permission-view",
+      "kind": "result"
+    },
+    {
+      "from": "approval-actor",
+      "to": "approval-command",
+      "kind": "flow"
+    },
+    {
+      "from": "approval-command",
+      "to": "approval-aggregate",
+      "kind": "flow"
+    },
+    {
+      "from": "approval-aggregate",
+      "to": "approval-event",
+      "kind": "flow"
+    },
+    {
+      "from": "send-command",
+      "to": "send-aggregate",
+      "kind": "flow"
+    },
+    {
+      "from": "send-aggregate",
+      "to": "send-event",
+      "kind": "flow"
+    },
+    {
+      "from": "send-event",
+      "to": "send-view",
+      "kind": "result"
+    },
+    {
+      "from": "draft-event",
+      "to": "send-actor",
+      "kind": "flow"
+    },
+    {
+      "from": "control-actor",
+      "to": "control-command",
+      "kind": "flow"
+    },
+    {
+      "from": "control-command",
+      "to": "control-aggregate",
+      "kind": "flow"
+    },
+    {
+      "from": "control-aggregate",
+      "to": "control-event",
+      "kind": "flow"
+    },
+    {
+      "from": "control-event",
+      "to": "control-view",
+      "kind": "result"
+    },
+    {
+      "from": "stop-actor",
+      "to": "stop-command",
+      "kind": "flow"
+    },
+    {
+      "from": "stop-command",
+      "to": "stop-aggregate",
+      "kind": "flow"
+    },
+    {
+      "from": "stop-aggregate",
+      "to": "stop-event",
+      "kind": "flow"
+    },
+    {
+      "from": "stop-event",
+      "to": "stop-view",
+      "kind": "result"
+    },
+    {
+      "from": "idle-actor",
+      "to": "idle-command",
+      "kind": "flow"
+    },
+    {
+      "from": "idle-command",
+      "to": "idle-aggregate",
+      "kind": "flow"
+    },
+    {
+      "from": "idle-aggregate",
+      "to": "idle-event",
+      "kind": "flow"
+    },
+    {
+      "from": "control-event",
+      "to": "idle-policy",
+      "kind": "flow"
+    },
+    {
+      "from": "idle-policy",
+      "to": "idle-command",
+      "kind": "flow"
+    },
+    {
+      "from": "download-actor",
+      "to": "download-command",
+      "kind": "flow"
+    },
+    {
+      "from": "download-command",
+      "to": "download-aggregate",
+      "kind": "flow"
+    },
+    {
+      "from": "download-aggregate",
+      "to": "download-event",
+      "kind": "flow"
+    },
+    {
+      "from": "download-event",
+      "to": "download-view",
+      "kind": "result"
+    },
+    {
+      "from": "update-actor",
+      "to": "update-command",
+      "kind": "flow"
+    },
+    {
+      "from": "update-command",
+      "to": "update-aggregate",
+      "kind": "flow"
+    },
+    {
+      "from": "update-aggregate",
+      "to": "update-event",
+      "kind": "flow"
+    },
+    {
+      "from": "update-event",
+      "to": "update-view",
+      "kind": "result"
+    },
+    {
+      "from": "extension-update-actor",
+      "to": "extension-update-command",
+      "kind": "flow"
+    },
+    {
+      "from": "extension-update-command",
+      "to": "extension-update-aggregate",
+      "kind": "flow"
+    },
+    {
+      "from": "extension-update-aggregate",
+      "to": "extension-update-event",
+      "kind": "flow"
+    },
+    {
+      "from": "extension-update-event",
+      "to": "extension-update-view",
+      "kind": "result"
+    },
+    {
+      "from": "diagnostic-actor",
+      "to": "diagnostic-command",
+      "kind": "flow"
+    },
+    {
+      "from": "diagnostic-command",
+      "to": "diagnostic-aggregate",
+      "kind": "flow"
+    },
+    {
+      "from": "diagnostic-aggregate",
+      "to": "diagnostic-event",
+      "kind": "flow"
+    },
+    {
+      "from": "read-context-actor",
+      "to": "read-context-command",
+      "kind": "flow"
+    },
+    {
+      "from": "read-context-command",
+      "to": "read-context-aggregate",
+      "kind": "flow"
+    },
+    {
+      "from": "read-context-aggregate",
+      "to": "read-context-event",
+      "kind": "flow"
+    },
+    {
+      "from": "read-context-event",
+      "to": "read-context-view",
+      "kind": "result"
+    },
+    {
+      "from": "start-event",
+      "to": "read-context-actor",
+      "kind": "flow"
+    },
+    {
+      "from": "read-context-event",
+      "to": "draft-command",
+      "kind": "flow"
+    },
+    {
+      "from": "acknowledge-actor",
+      "to": "acknowledge-command",
+      "kind": "flow"
+    },
+    {
+      "from": "acknowledge-command",
+      "to": "acknowledge-aggregate",
+      "kind": "flow"
+    },
+    {
+      "from": "acknowledge-aggregate",
+      "to": "acknowledge-event",
+      "kind": "flow"
+    },
+    {
+      "from": "acknowledge-event",
+      "to": "acknowledge-view",
+      "kind": "result"
+    },
+    {
+      "from": "x-capture-actor",
+      "to": "x-capture-command",
+      "kind": "flow"
+    },
+    {
+      "from": "x-capture-command",
+      "to": "x-capture-aggregate",
+      "kind": "flow"
+    },
+    {
+      "from": "x-capture-aggregate",
+      "to": "x-capture-event",
+      "kind": "flow"
+    },
+    {
+      "from": "x-capture-event",
+      "to": "capture-view",
+      "kind": "result"
+    },
+    {
+      "from": "x-capture-event",
+      "to": "start-actor",
+      "kind": "flow"
+    },
+    {
+      "from": "x-compose-actor",
+      "to": "x-compose-command",
+      "kind": "flow"
+    },
+    {
+      "from": "x-compose-command",
+      "to": "x-compose-aggregate",
+      "kind": "flow"
+    },
+    {
+      "from": "x-compose-aggregate",
+      "to": "x-compose-event",
+      "kind": "flow"
+    },
+    {
+      "from": "tab-actor",
+      "to": "tab-command",
+      "kind": "flow"
+    },
+    {
+      "from": "tab-command",
+      "to": "tab-event",
+      "kind": "flow"
+    },
+    {
+      "from": "tab-actor",
+      "to": "reopen-command",
+      "kind": "flow"
+    },
+    {
+      "from": "reopen-command",
+      "to": "reopen-event",
+      "kind": "flow"
+    },
+    {
+      "from": "reopen-event",
+      "to": "rebind-policy",
+      "kind": "flow"
+    },
+    {
+      "from": "rebind-policy",
+      "to": "rebind-command",
+      "kind": "flow"
+    },
+    {
+      "from": "rebind-command",
+      "to": "rebind-aggregate",
+      "kind": "flow"
+    },
+    {
+      "from": "rebind-aggregate",
+      "to": "rebind-event",
+      "kind": "flow"
+    },
+    {
+      "from": "rebind-event",
+      "to": "control-view",
+      "kind": "result"
+    },
+    {
+      "from": "capture-expiry-policy",
+      "to": "capture-expire-command",
+      "kind": "flow"
+    },
+    {
+      "from": "capture-expire-command",
+      "to": "capture-expire-event",
+      "kind": "flow"
+    },
+    {
+      "from": "ledger-restart-actor",
+      "to": "ledger-restart-command",
+      "kind": "flow"
+    },
+    {
+      "from": "ledger-restart-command",
+      "to": "ledger-restart-aggregate",
+      "kind": "flow"
+    },
+    {
+      "from": "ledger-restart-aggregate",
+      "to": "ledger-restart-event",
+      "kind": "flow"
+    },
+    {
+      "from": "exit-event",
+      "to": "stop-view",
+      "kind": "result"
+    },
+    {
+      "from": "turn-actor",
+      "to": "turn-start-command",
+      "kind": "flow"
+    },
+    {
+      "from": "turn-start-command",
+      "to": "turn-start-event",
+      "kind": "flow"
+    },
+    {
+      "from": "turn-actor",
+      "to": "turn-end-command",
+      "kind": "flow"
+    },
+    {
+      "from": "turn-end-command",
+      "to": "turn-end-event",
+      "kind": "flow"
+    },
+    {
+      "from": "approval-expiry-policy",
+      "to": "approval-expire-command",
+      "kind": "flow"
+    },
+    {
+      "from": "approval-expire-command",
+      "to": "approval-expire-event",
+      "kind": "flow"
+    },
+    {
+      "from": "tool-cancel-actor",
+      "to": "tool-cancel-command",
+      "kind": "flow"
+    },
+    {
+      "from": "tool-cancel-command",
+      "to": "tool-cancel-event",
+      "kind": "flow"
+    },
+    {
+      "from": "approval-event",
+      "to": "tool-finish-event",
+      "kind": "flow"
+    },
+    {
+      "from": "update-aggregate",
+      "to": "update-available-event",
+      "kind": "flow"
+    },
+    {
+      "from": "update-aggregate",
+      "to": "update-downloaded-event",
+      "kind": "flow"
+    },
+    {
+      "from": "update-aggregate",
+      "to": "update-error-event",
+      "kind": "flow"
+    },
+    {
+      "from": "update-available-event",
+      "to": "update-view",
+      "kind": "result"
+    },
+    {
+      "from": "update-downloaded-event",
+      "to": "update-view",
+      "kind": "result"
+    },
+    {
+      "from": "update-error-event",
+      "to": "update-view",
+      "kind": "result"
+    },
+    {
+      "from": "bridge-aggregate",
+      "to": "bridge-failed-event",
+      "kind": "flow"
+    },
+    {
+      "from": "bridge-failed-event",
+      "to": "bridge-retry-policy",
+      "kind": "flow"
+    },
+    {
+      "from": "bridge-retry-policy",
+      "to": "bridge-command",
+      "kind": "flow"
+    },
+    {
+      "from": "bridge-failed-event",
+      "to": "bridge-view",
+      "kind": "result"
+    },
+    {
+      "from": "send-command",
+      "to": "send-lost-event",
+      "kind": "flow"
+    },
+    {
+      "from": "start-event",
+      "to": "chip-view",
+      "kind": "result"
+    },
+    {
+      "from": "start-event",
+      "to": "reveal-policy",
+      "kind": "flow"
+    },
+    {
+      "from": "reveal-policy",
+      "to": "reveal-command",
+      "kind": "flow"
+    },
+    {
+      "from": "chip-actor",
+      "to": "reveal-command",
+      "kind": "flow"
+    },
+    {
+      "from": "reveal-command",
+      "to": "reveal-aggregate",
+      "kind": "flow"
+    },
+    {
+      "from": "reveal-aggregate",
+      "to": "reveal-event",
+      "kind": "flow"
+    },
+    {
+      "from": "reveal-event",
+      "to": "start-view",
+      "kind": "result"
+    },
+    {
+      "from": "send-actor",
+      "to": "pending-command",
+      "kind": "flow"
+    },
+    {
+      "from": "pending-command",
+      "to": "pending-aggregate",
+      "kind": "flow"
+    },
+    {
+      "from": "pending-aggregate",
+      "to": "pending-event",
+      "kind": "flow"
+    },
+    {
+      "from": "pending-event",
+      "to": "pending-view",
+      "kind": "result"
+    },
+    {
+      "from": "pending-event",
+      "to": "confirm-actor",
+      "kind": "flow"
+    },
+    {
+      "from": "confirm-actor",
+      "to": "send-command",
+      "kind": "flow"
+    },
+    {
+      "from": "confirm-actor",
+      "to": "cancel-command",
+      "kind": "flow"
+    },
+    {
+      "from": "cancel-command",
+      "to": "pending-aggregate",
+      "kind": "flow"
+    },
+    {
+      "from": "pending-aggregate",
+      "to": "cancel-event",
+      "kind": "flow"
+    },
+    {
+      "from": "cancel-event",
+      "to": "pending-view",
+      "kind": "result"
+    },
+    {
+      "from": "pending-event",
+      "to": "x-compose-actor",
+      "kind": "flow"
+    },
+    {
+      "from": "app-tab-actor",
+      "to": "app-tab-command",
+      "kind": "flow"
+    },
+    {
+      "from": "app-tab-command",
+      "to": "tab-event",
+      "kind": "flow"
+    },
+    {
+      "from": "connect-aggregate",
+      "to": "connect-location-rejected-event",
+      "kind": "flow"
+    },
+    {
+      "from": "connect-location-rejected-event",
+      "to": "connect-location-view",
+      "kind": "result"
+    },
+    {
+      "from": "allow-policy",
+      "to": "allow-command",
+      "kind": "flow"
+    },
+    {
+      "from": "allow-command",
+      "to": "allow-aggregate",
+      "kind": "flow"
+    },
+    {
+      "from": "allow-aggregate",
+      "to": "allow-event",
+      "kind": "flow"
+    },
+    {
+      "from": "allow-event",
+      "to": "connect-view",
+      "kind": "result"
+    },
+    {
+      "from": "chrome-prefs-event",
+      "to": "allow-policy",
+      "kind": "flow"
+    },
+    {
+      "from": "setup-view",
+      "to": "start-command",
+      "kind": "flow"
+    },
+    {
+      "from": "readiness-view",
+      "to": "readiness-actor",
+      "kind": "flow"
+    },
+    {
+      "from": "readiness-view",
+      "to": "setup-actor",
+      "kind": "flow"
+    },
+    {
+      "from": "folder-view",
+      "to": "start-command",
+      "kind": "flow"
+    },
+    {
+      "from": "connect-view",
+      "to": "connect-command",
+      "kind": "flow"
+    },
+    {
+      "from": "bridge-view",
+      "to": "read-context-command",
+      "kind": "flow"
+    },
+    {
+      "from": "bridge-view",
+      "to": "send-command",
+      "kind": "flow"
+    },
+    {
+      "from": "capture-view",
+      "to": "start-command",
+      "kind": "flow"
+    },
+    {
+      "from": "start-view",
+      "to": "control-actor",
+      "kind": "flow"
+    },
+    {
+      "from": "start-view",
+      "to": "stop-actor",
+      "kind": "flow"
+    },
+    {
+      "from": "start-view",
+      "to": "app-tab-actor",
+      "kind": "flow"
+    },
+    {
+      "from": "draft-view",
+      "to": "control-actor",
+      "kind": "flow"
+    },
+    {
+      "from": "permission-view",
+      "to": "approval-actor",
+      "kind": "flow"
+    },
+    {
+      "from": "send-view",
+      "to": "send-actor",
+      "kind": "flow"
+    },
+    {
+      "from": "control-view",
+      "to": "control-actor",
+      "kind": "flow"
+    },
+    {
+      "from": "stop-view",
+      "to": "stop-actor",
+      "kind": "flow"
+    },
+    {
+      "from": "download-view",
+      "to": "update-command",
+      "kind": "flow"
+    },
+    {
+      "from": "update-view",
+      "to": "update-actor",
+      "kind": "flow"
+    },
+    {
+      "from": "extension-update-view",
+      "to": "extension-update-actor",
+      "kind": "flow"
+    },
+    {
+      "from": "extension-update-view",
+      "to": "acknowledge-actor",
+      "kind": "flow"
+    },
+    {
+      "from": "read-context-view",
+      "to": "draft-command",
+      "kind": "flow"
+    },
+    {
+      "from": "acknowledge-view",
+      "to": "extension-update-command",
+      "kind": "flow"
+    },
+    {
+      "from": "chip-view",
+      "to": "chip-actor",
+      "kind": "flow"
+    },
+    {
+      "from": "chip-view",
+      "to": "stop-actor",
+      "kind": "flow"
+    },
+    {
+      "from": "pending-view",
+      "to": "confirm-actor",
+      "kind": "flow"
+    },
+    {
+      "from": "connect-location-view",
+      "to": "readiness-actor",
+      "kind": "flow"
+    },
+    {
+      "from": "store-release-actor",
+      "to": "store-release-command",
+      "kind": "flow"
+    },
+    {
+      "from": "store-release-command",
+      "to": "store-release-aggregate",
+      "kind": "flow"
+    },
+    {
+      "from": "store-release-aggregate",
+      "to": "store-release-event",
+      "kind": "flow"
+    },
+    {
+      "from": "store-release-event",
+      "to": "store-release-view",
+      "kind": "result"
+    },
+    {
+      "from": "store-release-view",
+      "to": "extension-update-command",
+      "kind": "flow"
+    },
+    {
+      "from": "store-release-actor",
+      "to": "brew-release-command",
+      "kind": "flow"
+    },
+    {
+      "from": "brew-release-command",
+      "to": "brew-release-aggregate",
+      "kind": "flow"
+    },
+    {
+      "from": "brew-release-aggregate",
+      "to": "brew-release-event",
+      "kind": "flow"
+    },
+    {
+      "from": "pending-event",
+      "to": "mcp-list-view",
+      "kind": "result"
+    },
+    {
+      "from": "mcp-list-view",
+      "to": "mcp-confirm-actor",
+      "kind": "flow"
+    },
+    {
+      "from": "mcp-confirm-actor",
+      "to": "send-command",
+      "kind": "flow"
+    },
+    {
+      "from": "mcp-confirm-actor",
+      "to": "cancel-command",
+      "kind": "flow"
+    },
+    {
+      "from": "control-event",
+      "to": "mcp-screen-view",
+      "kind": "result"
+    },
+    {
+      "from": "mcp-screen-view",
+      "to": "mcp-session-actor",
+      "kind": "flow"
+    },
+    {
+      "from": "mcp-session-actor",
+      "to": "control-command",
+      "kind": "flow"
+    },
+    {
+      "from": "mcp-session-actor",
+      "to": "stop-command",
+      "kind": "flow"
+    },
+    {
+      "from": "mcp-setup-actor",
+      "to": "setup-command",
+      "kind": "flow"
+    },
+    {
+      "from": "dev-actor",
+      "to": "dev-command",
+      "kind": "flow"
+    },
+    {
+      "from": "dev-actor",
+      "to": "npx-dev-command",
+      "kind": "flow"
+    },
+    {
+      "from": "npx-dev-command",
+      "to": "offline-aggregate",
+      "kind": "flow"
+    },
+    {
+      "from": "dev-command",
+      "to": "offline-aggregate",
+      "kind": "flow"
+    },
+    {
+      "from": "offline-aggregate",
+      "to": "dev-event",
+      "kind": "flow"
+    },
+    {
+      "from": "send-actor",
+      "to": "attach-command",
+      "kind": "flow"
+    },
+    {
+      "from": "confirm-actor",
+      "to": "attach-command",
+      "kind": "flow"
+    },
+    {
+      "from": "attach-command",
+      "to": "attach-aggregate",
+      "kind": "flow"
+    },
+    {
+      "from": "attach-aggregate",
+      "to": "attach-event",
+      "kind": "flow"
+    },
+    {
+      "from": "attach-event",
+      "to": "send-command",
+      "kind": "flow"
+    }
+  ],
+  "phases": [
+    {
+      "id": "prepare",
+      "name": "使う準備をする",
+      "note": "初回利用の準備を基準に置く。設定変更・接続の復旧・配布は繰り返し起き得る。"
+    },
+    {
+      "id": "start",
+      "name": "会話を選んで返信を始める"
+    },
+    {
+      "id": "draft",
+      "name": "会話を読んで返信案を練る",
+      "note": "読み取り・対話・ツール許可は繰り返す。送信時にも使う共通処理を含み、各操作を一度だけ行う意味ではない。"
+    },
+    {
+      "id": "send",
+      "name": "本文を確認して送る"
+    },
+    {
+      "id": "finish",
+      "name": "結果を確認して作業を終える"
+    },
+    {
+      "id": "update",
+      "name": "次の利用に向けて更新する",
+      "note": "進行中の作業や未解決の送信がある場合は延期する。更新の確認自体は利用前・利用中にも起き得る。"
+    },
+    {
+      "id": "independent",
+      "name": "随時の処理（返信との前後は未確定）",
+      "note": "この列は返信の後に必ず起こる段階ではない。障害通知は随時、再利用 SaaS コアは製品の返信フローと未接続であり、相対時刻を断定しない。"
+    }
+  ]
+}

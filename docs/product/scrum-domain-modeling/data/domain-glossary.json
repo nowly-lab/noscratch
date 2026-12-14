@@ -1,0 +1,705 @@
+{
+  "schema": "domain-glossary/v1",
+  "title": "ドメイン用語集",
+  "checked": {
+    "revision": "bcd5dfb0a2616a2767352dfc6745ad763108d64f",
+    "date": "2026-11-08"
+  },
+  "terms": [
+    {
+      "term": "返信先",
+      "meaning": "認証済み接続とアカウント、会話、スレッド、選択メッセージの固定組。",
+      "code": [
+        "BoundTarget"
+      ],
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/reply-contracts.cts",
+          "symbol": "BoundTarget",
+          "role": "rule"
+        }
+      ],
+      "nodes": []
+    },
+    {
+      "term": "キャプチャ",
+      "meaning": "有効期限と利用者を持つ一回利用の選択証跡。",
+      "code": [
+        "createReplyCapture",
+        "captureId"
+      ],
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/reply-capture.cts",
+          "symbol": "createReplyCapture",
+          "role": "rule"
+        }
+      ],
+      "nodes": [
+        "capture-command",
+        "capture-aggregate"
+      ]
+    },
+    {
+      "term": "返信セッション",
+      "meaning": "固定先を持つ LLM プロセスとターミナル。同一主体・タブ・対象の生存セッションは再利用できる。",
+      "code": [
+        "createReplySession"
+      ],
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/sessions.cts",
+          "symbol": "createReplySession",
+          "role": "rule"
+        }
+      ],
+      "nodes": [
+        "control-command",
+        "control-aggregate",
+        "stop-command",
+        "stop-aggregate",
+        "idle-command",
+        "idle-aggregate"
+      ]
+    },
+    {
+      "term": "返信候補",
+      "meaning": "LLM がロール別にターミナルへ出す本文。サービス側の下書きではない。",
+      "code": [
+        "replyPrompt"
+      ],
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/replies.cts",
+          "symbol": "replyPrompt",
+          "role": "rule"
+        }
+      ],
+      "nodes": [
+        "folder-command",
+        "folder-aggregate",
+        "start-command",
+        "start-aggregate",
+        "draft-command"
+      ]
+    },
+    {
+      "term": "ロール",
+      "meaning": "返信候補の口調や立場を指定する利用者設定。",
+      "code": [
+        "ReplyRole",
+        "roles"
+      ],
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/reply-preferences-contracts.cts",
+          "symbol": "ReplyRole",
+          "role": "rule"
+        }
+      ],
+      "nodes": [
+        "setup-aggregate"
+      ]
+    },
+    {
+      "term": "作業場所",
+      "meaning": "資料参照と LLM 起動に用いるフォルダー。返信設定・保存済みの順に今あるものを使い、無ければアプリ専用フォルダー（消えていた設定はここへ書き換える）、次に一時フォルダーを使う。",
+      "code": [
+        "WorkspaceFolder",
+        "cwd"
+      ],
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/reply-folder.cts",
+          "symbol": "resolveReplyFolder",
+          "role": "rule"
+        }
+      ],
+      "nodes": [
+        "folder-command",
+        "folder-aggregate",
+        "start-command",
+        "start-aggregate",
+        "draft-command"
+      ]
+    },
+    {
+      "term": "返信設定",
+      "meaning": "サービス別の LLM・ロール・作業場所と完了フラグ。",
+      "code": [
+        "ReplyPreferences"
+      ],
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/reply-preferences.cts",
+          "symbol": "ReplyPreferences",
+          "role": "rule"
+        }
+      ],
+      "nodes": [
+        "setup-command",
+        "setup-aggregate"
+      ]
+    },
+    {
+      "term": "開始準備",
+      "meaning": "アプリ、CLI、認証、互換性の観測結果。",
+      "code": [
+        "LlmReadiness"
+      ],
+      "evidence": [
+        {
+          "path": "apps/local-server/src/llm-readiness.cts",
+          "symbol": "checkLlmReadiness",
+          "role": "rule"
+        }
+      ],
+      "nodes": [
+        "readiness-command",
+        "readiness-aggregate"
+      ]
+    },
+    {
+      "term": "許可モード",
+      "meaning": "ツール優先で解決する off / ask / auto。未指定は auto。",
+      "code": [
+        "PermissionMode"
+      ],
+      "evidence": [
+        {
+          "path": "apps/browser-extension/terminal/permissions.ts",
+          "symbol": "PermissionMode",
+          "role": "rule"
+        }
+      ],
+      "nodes": [
+        "permission-command",
+        "permission-aggregate",
+        "approval-command",
+        "approval-aggregate"
+      ]
+    },
+    {
+      "term": "承認待ち",
+      "meaning": "期限内の一回のツール呼び出しに対する許可判断。",
+      "code": [
+        "Pending"
+      ],
+      "evidence": [
+        {
+          "path": "apps/browser-extension/terminal/permissions.ts",
+          "symbol": "Pending",
+          "role": "rule"
+        }
+      ],
+      "nodes": [
+        "permission-command",
+        "permission-aggregate",
+        "approval-command",
+        "approval-aggregate"
+      ]
+    },
+    {
+      "term": "操作台帳",
+      "meaning": "送信意図のダイジェストと結果をプロファイル内に永続化する。",
+      "code": [
+        "OperationLedger",
+        "operations.json"
+      ],
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/operation-ledger.cts",
+          "symbol": "OperationLedger",
+          "role": "rule"
+        }
+      ],
+      "nodes": [
+        "send-aggregate"
+      ]
+    },
+    {
+      "term": "結果不明",
+      "meaning": "送信受付後の成否が保証できない結果。同じ ID の再試行で再送しない。",
+      "code": [
+        "OUTCOME_UNKNOWN"
+      ],
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/provider-dispatch.cts",
+          "symbol": "OUTCOME_UNKNOWN",
+          "role": "rule"
+        }
+      ],
+      "nodes": [
+        "send-command",
+        "send-aggregate",
+        "read-context-command",
+        "read-context-aggregate"
+      ]
+    },
+    {
+      "term": "接続世代",
+      "meaning": "再起動前後のブリッジを区別する値。",
+      "code": [
+        "generation"
+      ],
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/browser-supervisor.cts",
+          "symbol": "generation",
+          "role": "rule"
+        }
+      ],
+      "nodes": [
+        "bridge-command",
+        "bridge-aggregate"
+      ]
+    },
+    {
+      "term": "共有サービス",
+      "meaning": "プロファイル単位で稼働するセッション所有者。",
+      "code": [
+        "ensureService",
+        "serviceLabel"
+      ],
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/service-owner.cts",
+          "symbol": "serviceLabel",
+          "role": "rule"
+        }
+      ],
+      "nodes": [
+        "connect-command",
+        "connect-aggregate"
+      ]
+    },
+    {
+      "term": "操作権",
+      "meaning": "入力・画面サイズ変更を制御するクライアント。",
+      "code": [
+        "controller"
+      ],
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/sessions.cts",
+          "symbol": "controller",
+          "role": "rule"
+        }
+      ],
+      "nodes": [
+        "control-command",
+        "control-aggregate",
+        "stop-command",
+        "stop-aggregate",
+        "idle-command",
+        "idle-aggregate"
+      ]
+    },
+    {
+      "term": "無操作",
+      "meaning": "活動追跡が既知で、ターン・ツールがなく、1 時間経過した状態。",
+      "code": [
+        "idleState",
+        "IDLE_MS"
+      ],
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/activity.cts",
+          "symbol": "idleState",
+          "role": "rule"
+        }
+      ],
+      "nodes": []
+    },
+    {
+      "term": "更新許可",
+      "meaning": "セッション・終了処理・準備中作業がなく、新規作業を止めた状態。",
+      "code": [
+        "prepareUpdate"
+      ],
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/sessions.cts",
+          "symbol": "prepareUpdate",
+          "role": "rule"
+        }
+      ],
+      "nodes": [
+        "control-command",
+        "control-aggregate",
+        "stop-command",
+        "stop-aggregate",
+        "idle-command",
+        "idle-aggregate"
+      ]
+    },
+    {
+      "term": "部分取得",
+      "meaning": "履歴の完全性を主張できない会話資料。",
+      "code": [
+        "completeness",
+        "partial"
+      ],
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/reply-contracts.cts",
+          "symbol": "completeness",
+          "role": "rule"
+        }
+      ],
+      "nodes": []
+    },
+    {
+      "term": "公開リリース",
+      "meaning": "配信対象の版・資産・サイズ・ハッシュを記すマニフェスト。",
+      "code": [
+        "Release"
+      ],
+      "evidence": [
+        {
+          "path": "apps/landing/src/releases.ts",
+          "symbol": "Release",
+          "role": "rule"
+        }
+      ],
+      "nodes": [
+        "download-command",
+        "download-aggregate"
+      ]
+    },
+    {
+      "term": "拡張の未解決送信",
+      "meaning": "送信開始から結果受け渡しまで保持する記録。人の確認で消せるが台帳結果を変更しない。",
+      "code": [
+        "createReceiptGuard"
+      ],
+      "evidence": [
+        {
+          "path": "apps/browser-extension/terminal/update.ts",
+          "symbol": "createReceiptGuard",
+          "role": "rule"
+        }
+      ],
+      "nodes": [
+        "extension-update-command",
+        "extension-update-aggregate",
+        "acknowledge-command",
+        "acknowledge-aggregate"
+      ]
+    },
+    {
+      "term": "X の送信の種類",
+      "meaning": "リプライ（選んだポストへの返信）、引用（選んだポストを引用カード付きで投稿）、ポスト（元のポストなしで投稿欄から新規投稿）。押したボタンで決まり、束縛先の threadId に固定される。",
+      "code": [
+        "XMode",
+        "reply",
+        "quote",
+        "post"
+      ],
+      "nodes": [
+        "x-capture-command",
+        "x-capture-aggregate",
+        "x-compose-aggregate"
+      ],
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/reply-contracts.cts",
+          "symbol": "XContext",
+          "role": "contract"
+        }
+      ]
+    },
+    {
+      "term": "X 投稿画面",
+      "meaning": "X 自身の投稿画面。リプライと新しいポストは公式 Web Intent（x.com/intent/post）を新しいタブで本文入りで開き、引用は束縛したポストのリポスト→「引用する」を押して引用ダイアログに本文を入れる。最後の「ポストする」は利用者が押す。noscratch は直接投稿しない。",
+      "code": [
+        "x__open_composer",
+        "xIntentUrl",
+        "openXComposer",
+        "xOpenQuoteDialog"
+      ],
+      "nodes": [
+        "x-compose-command",
+        "x-compose-event",
+        "x-posted-hotspot"
+      ],
+      "evidence": [
+        {
+          "path": "apps/browser-extension/terminal/x-composer.ts",
+          "symbol": "openXComposer",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "term": "投稿メモ",
+      "meaning": "「LLMでポスト」を押したとき X の投稿欄に書かれていた文。ポストの題材として LLM に渡す。空なら LLM が何を投稿するかを聞く。",
+      "code": [
+        "memo"
+      ],
+      "nodes": [
+        "x-capture-aggregate"
+      ],
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/reply-contracts.cts",
+          "symbol": "memo",
+          "role": "contract"
+        }
+      ]
+    },
+    {
+      "term": "元のタブ",
+      "meaning": "返信セッションを始めたブラウザーのタブ。返信セッションはこのタブに結び付いており、送信もこのタブを通る。",
+      "code": [
+        "binding.tabId"
+      ],
+      "nodes": [
+        "tab-command",
+        "rebind-command"
+      ]
+    },
+    {
+      "term": "つなぎ直し",
+      "meaning": "元のタブを閉じた後、会話を新しいタブで開き直し、同じ返信セッションをそのタブに結び付け直すこと。固定先が一致する時だけ行う。",
+      "code": [
+        "reply-rebind",
+        "rebindReplyTab"
+      ],
+      "nodes": [
+        "rebind-policy",
+        "rebind-command",
+        "rebind-event"
+      ]
+    },
+    {
+      "term": "送信待ち",
+      "meaning": "LLM が送信を依頼し、利用者が Mac アプリで「送信」か「取り消し」を押すまでの本文。1 セッション 1 件で、本文は送る前に直せる。",
+      "code": [
+        "PendingSend",
+        "createPendingSends"
+      ],
+      "nodes": [
+        "pending-command",
+        "pending-event",
+        "pending-view"
+      ],
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/pending-sends.cts",
+          "symbol": "createPendingSends",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "term": "状態表示",
+      "meaning": "メッセージの下に出す小さな表示。対話中かどうか、アプリで開く、終了だけを持ち、ターミナルは埋め込まない。",
+      "code": [
+        "renderStatusChip"
+      ],
+      "nodes": [
+        "chip-view",
+        "chip-actor"
+      ],
+      "evidence": [
+        {
+          "path": "apps/browser-extension/terminal/inline-panels.ts",
+          "symbol": "renderStatusChip",
+          "role": "ui"
+        }
+      ]
+    },
+    {
+      "term": "前面表示",
+      "meaning": "返信を始めた時に、その会話を選んだ状態で Mac アプリの窓を前に出すこと。実行中はメニューバーの >_ も動く。",
+      "code": [
+        "revealSession",
+        "createTrayActivity"
+      ],
+      "nodes": [
+        "reveal-policy",
+        "reveal-command",
+        "reveal-event"
+      ],
+      "evidence": [
+        {
+          "path": "apps/desktop/terminal/reveal.cts",
+          "symbol": "createRevealController",
+          "role": "rule"
+        }
+      ]
+    },
+    {
+      "term": "許可する拡張",
+      "meaning": "Noscratch アプリへの接続を Chrome に許可させる拡張 ID の一覧。手動 ZIP 版の ID は読み込んだフォルダーで決まるため、アプリが Chrome のプロファイルから展開済みの Noscratch 拡張を見つけて一覧に加え、Chrome への登録を書き直す。まだ一覧にない拡張からの接続は Chrome が拒否する（EXTENSION_NOT_ALLOWED）。",
+      "code": [
+        "allowedExtensionIds",
+        "discoverChromeExtensionIds",
+        "syncNativeHostOrigins",
+        "EXTENSION_NOT_ALLOWED"
+      ],
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/extension-origins.cts",
+          "symbol": "allowedExtensionIds",
+          "role": "rule"
+        },
+        {
+          "path": "packages/slack-terminal-runtime/src/extension-discovery.cts",
+          "symbol": "discoverChromeExtensionIds",
+          "role": "rule"
+        },
+        {
+          "path": "apps/browser-extension/terminal/connection-errors.ts",
+          "symbol": "EXTENSION_NOT_ALLOWED",
+          "role": "rule"
+        }
+      ],
+      "nodes": [
+        "connect-aggregate",
+        "allow-aggregate",
+        "connect-location-rejected-event",
+        "connect-location-view"
+      ]
+    },
+    {
+      "term": "全員に返信（Gmail）",
+      "meaning": "Gmail の送信で使う返信の種類。選んだメールの送り主と宛先・CC の全員に返す。Gmail が全員に返信を出さないメール（相手が 1 人）は「返信」と同じになる。宛先は LLM も本文も変えられない。",
+      "code": [
+        "gmailSend"
+      ],
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-providers/src/gmail.ts",
+          "symbol": "gmailSend",
+          "role": "rule"
+        }
+      ],
+      "nodes": [
+        "send-command",
+        "gmail-send-hotspot"
+      ]
+    },
+    {
+      "term": "Teams（個人用）",
+      "meaning": "teams.live.com の個人用 Microsoft Teams。返信は、開いているチャット（1 対 1・グループ・自分とのメモ）に引用なしの通常メッセージとして送る。仕事用（teams.microsoft.com）とチャネルは対象外。",
+      "code": [
+        "teamsSend",
+        "teamsReplyCapture"
+      ],
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-providers/src/teams.ts",
+          "symbol": "teamsSend",
+          "role": "rule"
+        }
+      ],
+      "nodes": [
+        "send-command",
+        "teams-send-hotspot"
+      ]
+    },
+    {
+      "term": "ストア提出",
+      "meaning": "製品バージョンと同じ版のストア用ZIP（manifest.json が直下）を Chrome ウェブストアへアップロードし、審査に出すこと。審査通過後は自動で公開される。手動ZIPの公開とは別物。",
+      "code": [
+        "submitToChromeWebStore",
+        "planStoreSubmission"
+      ],
+      "evidence": [
+        {
+          "path": "scripts/chrome-web-store.mts",
+          "symbol": "submitToChromeWebStore",
+          "role": "rule"
+        }
+      ],
+      "nodes": [
+        "store-release-command",
+        "store-release-aggregate"
+      ]
+    },
+    {
+      "term": "Noscratch MCP",
+      "meaning": "利用者の Claude Code から、Mac アプリと同じ操作（一覧、返信 AI の画面を読む、指示を打つ、送信、送信待ちの取り消し、終了、ロールの設定）をする stdio の MCP。slack-terminal mcp で起動し、Mac アプリと同じ管理用の鍵で常駐サービスにつなぐ。返信用 LLM からは見えない。",
+      "code": [
+        "createManagementMcpServer"
+      ],
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/management-mcp.mts",
+          "symbol": "createManagementMcpServer",
+          "role": "rule"
+        }
+      ],
+      "nodes": [
+        "mcp-confirm-actor",
+        "mcp-session-actor",
+        "mcp-setup-actor"
+      ]
+    },
+    {
+      "term": "開発モード",
+      "meaning": "チェックアウトから pnpm dev（npm run dev）の1コマンドで、チェックアウト専用プロファイルのローカルサービスと Electron を開発用に起動する形。すべての子プロセスに NOSCRATCH_OFFLINE=1 を渡し、PostHog の障害通知・自動更新・ストアリンクを止め、Electron は loopback 以外の名前を解決しない。pnpm dev:check-offline が通信拒否の sandbox で外部への試みがないことを確かめる。 チェックアウトがなくても npx -y github:nowly-lab/noscratch が ./noscratch に clone し、pnpm install と pnpm dev を順に実行する。",
+      "code": [
+        "offlineMode",
+        "OFFLINE_HOST_RESOLVER_RULES"
+      ],
+      "evidence": [
+        {
+          "path": "apps/desktop/dev-terminal.mts",
+          "symbol": "offlineEnv",
+          "role": "rule"
+        },
+        {
+          "path": "packages/slack-terminal-runtime/src/observability.cts",
+          "symbol": "offlineMode",
+          "role": "rule"
+        },
+        {
+          "path": "apps/desktop/check-offline.mts",
+          "symbol": "SANDBOX_PROFILE",
+          "role": "rule"
+        },
+        {
+          "path": "bin/noscratch-dev.mjs",
+          "symbol": "decideCheckout",
+          "role": "rule"
+        }
+      ],
+      "nodes": [
+        "dev-command",
+        "offline-aggregate",
+        "dev-event"
+      ],
+      "changed": true
+    },
+    {
+      "term": "添付ファイル",
+      "meaning": "送信確認に載せ、本文と一緒に固定先へ送る Mac 上のファイル。LLM は返信フォルダ内の通常ファイルだけを挙げられ、利用者はどのファイルでも足し外しできる。載せた時の大きさと SHA-256 で送信直前に同一性を確かめる。現在は Slack だけが送れる。",
+      "code": [
+        "PendingAttachment",
+        "slack__send_files"
+      ],
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/attachments.cts",
+          "symbol": "createAttachments",
+          "role": "rule"
+        },
+        {
+          "path": "packages/slack-terminal-providers/src/slack.ts",
+          "symbol": "slackSendFiles",
+          "role": "rule"
+        }
+      ],
+      "nodes": [
+        "attach-command",
+        "attach-aggregate",
+        "attach-event",
+        "attach-hotspot"
+      ]
+    }
+  ]
+}

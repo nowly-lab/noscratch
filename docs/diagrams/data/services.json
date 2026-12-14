@@ -1,0 +1,290 @@
+{
+  "schema": "diagram/1",
+  "id": "services",
+  "kind": "network",
+  "title": "Noscratch：サービス構成",
+  "nodes": [
+    {
+      "id": "worker:slack-terminal-downloads",
+      "label": "slack-terminal-downloads",
+      "type": "worker",
+      "group": "cloudflare",
+      "note": "apps/landing（vinext）"
+    },
+    {
+      "id": "r2:slack-terminal-releases",
+      "label": "slack-terminal-releases",
+      "type": "r2",
+      "group": "cloudflare",
+      "note": "DMG・ZIP・Chrome 拡張 ZIP・release.json"
+    },
+    {
+      "id": "user",
+      "label": "利用者",
+      "type": "user"
+    },
+    {
+      "id": "desktop",
+      "label": "Noscratch.app（apps/desktop・Electron）",
+      "type": "client",
+      "group": "mac-entry",
+      "note": "返信の一覧・端末・送信ボタン"
+    },
+    {
+      "id": "extension",
+      "label": "Chrome 拡張（apps/browser-extension/terminal）",
+      "type": "client",
+      "group": "mac-entry",
+      "note": "サイドパネルとメッセージの読み取り"
+    },
+    {
+      "id": "runtime",
+      "label": "slack-terminal-runtime（端末サーバー・ブラウザブリッジ・MCP ゲートウェイ）",
+      "type": "service",
+      "group": "mac-app"
+    },
+    {
+      "id": "native-host",
+      "label": "chrome-native-host",
+      "type": "service",
+      "group": "mac-app"
+    },
+    {
+      "id": "local-server",
+      "label": "slack-terminal CLI（apps/local-server）",
+      "type": "service",
+      "group": "mac-app",
+      "note": "install / doctor / start / stop"
+    },
+    {
+      "id": "providers",
+      "label": "slack-terminal-providers（slack・chatwork・gmail・x・teams）",
+      "type": "service",
+      "group": "mac-app"
+    },
+    {
+      "id": "llm",
+      "label": "Claude Code / Codex（利用者の CLI）",
+      "type": "service",
+      "group": "mac-app"
+    },
+    {
+      "id": "profile",
+      "label": "~/Library/Application Support/Slack Terminal（runtime・設定・返信記録）",
+      "type": "db",
+      "group": "mac-data"
+    },
+    {
+      "id": "hostname",
+      "label": "noscratch.nowly.co.jp",
+      "type": "hostname",
+      "group": "cloudflare",
+      "note": "旧 slack-terminal.nowly.co.jp"
+    },
+    {
+      "id": "slack",
+      "label": "Slack（app.slack.com）",
+      "type": "external",
+      "group": "messaging"
+    },
+    {
+      "id": "chatwork",
+      "label": "Chatwork",
+      "type": "external",
+      "group": "messaging"
+    },
+    {
+      "id": "gmail",
+      "label": "Gmail（mail.google.com）",
+      "type": "external",
+      "group": "messaging"
+    },
+    {
+      "id": "x",
+      "label": "X（x.com）",
+      "type": "external",
+      "group": "messaging"
+    },
+    {
+      "id": "teams",
+      "label": "Teams（teams.live.com）",
+      "type": "external",
+      "group": "messaging"
+    },
+    {
+      "id": "posthog",
+      "label": "PostHog（匿名エラー）",
+      "type": "external",
+      "group": "ext"
+    },
+    {
+      "id": "cws",
+      "label": "Chrome Web Store",
+      "type": "external",
+      "group": "ext",
+      "note": "pnpm release:store で提出"
+    }
+  ],
+  "edges": [
+    {
+      "from": "worker:slack-terminal-downloads",
+      "to": "r2:slack-terminal-releases",
+      "label": "RELEASES"
+    },
+    {
+      "from": "user",
+      "to": "desktop",
+      "label": "確認・送信"
+    },
+    {
+      "from": "user",
+      "to": "extension",
+      "label": "返信を開始"
+    },
+    {
+      "from": "extension",
+      "to": "native-host",
+      "label": "Native Messaging"
+    },
+    {
+      "from": "extension",
+      "to": "runtime",
+      "label": "WebSocket（127.0.0.1）"
+    },
+    {
+      "from": "desktop",
+      "to": "runtime",
+      "label": "端末・返信操作"
+    },
+    {
+      "from": "local-server",
+      "to": "runtime",
+      "label": "起動・管理"
+    },
+    {
+      "from": "runtime",
+      "to": "llm",
+      "label": "PTY で起動"
+    },
+    {
+      "from": "llm",
+      "to": "runtime",
+      "label": "MCP（返信ツール）"
+    },
+    {
+      "from": "runtime",
+      "to": "providers",
+      "label": "読み取り・送信"
+    },
+    {
+      "from": "runtime",
+      "to": "profile",
+      "label": "保存"
+    },
+    {
+      "from": "providers",
+      "to": "slack",
+      "label": "タブ操作"
+    },
+    {
+      "from": "providers",
+      "to": "chatwork",
+      "label": "タブ操作"
+    },
+    {
+      "from": "providers",
+      "to": "gmail",
+      "label": "タブ操作"
+    },
+    {
+      "from": "providers",
+      "to": "x",
+      "label": "タブ操作"
+    },
+    {
+      "from": "providers",
+      "to": "teams",
+      "label": "タブ操作"
+    },
+    {
+      "from": "desktop",
+      "to": "hostname",
+      "label": "自動更新（latest-mac.yml）"
+    },
+    {
+      "from": "user",
+      "to": "hostname",
+      "label": "ダウンロード"
+    },
+    {
+      "from": "hostname",
+      "to": "worker:slack-terminal-downloads"
+    },
+    {
+      "from": "runtime",
+      "to": "posthog",
+      "label": "エラー送信"
+    },
+    {
+      "from": "cws",
+      "to": "extension",
+      "label": "配布"
+    }
+  ],
+  "sources": [
+    "README.md",
+    "AGENTS.md",
+    "docs/local-runtime.md",
+    "docs/release.md",
+    "product-brand.json",
+    "product-observability.json",
+    "apps/landing/wrangler.jsonc",
+    "apps/desktop/build-terminal-extension.mts",
+    "apps/desktop/terminal/updater.cts",
+    "packages/slack-terminal-runtime/src/claude-process.cts",
+    "packages/slack-terminal-runtime/src/codex-worker.cts",
+    "packages/slack-terminal-runtime/src/observability.cts",
+    "packages/slack-terminal-providers/src/contracts.ts"
+  ],
+  "note": "Chrome で開いた Slack・Chatwork・Gmail・X・Teams のメッセージの横で、利用者自身の Claude Code / Codex を動かして返信案を作り、Mac アプリの「送信」で初めて送る製品。Mac アプリ・Chrome 拡張・共有ローカルランタイムは利用者の Mac で動き、Cloudflare はダウンロード／更新サイトだけを持つ。",
+  "groups": [
+    {
+      "id": "mac",
+      "label": "利用者の Mac",
+      "kind": "environment"
+    },
+    {
+      "id": "mac-entry",
+      "label": "画面（Mac アプリ・Chrome 拡張）",
+      "kind": "tier-entry",
+      "parent": "mac"
+    },
+    {
+      "id": "mac-app",
+      "label": "共有ローカルランタイム",
+      "kind": "tier-app",
+      "parent": "mac"
+    },
+    {
+      "id": "mac-data",
+      "label": "ローカルのデータ",
+      "kind": "tier-data",
+      "parent": "mac"
+    },
+    {
+      "id": "cloudflare",
+      "label": "Cloudflare（ダウンロード／更新サイト）",
+      "kind": "cloud"
+    },
+    {
+      "id": "messaging",
+      "label": "返信先のサービス（Chrome のタブ）",
+      "kind": "external"
+    },
+    {
+      "id": "ext",
+      "label": "外部サービス",
+      "kind": "external"
+    }
+  ]
+}

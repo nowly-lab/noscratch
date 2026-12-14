@@ -1,0 +1,34 @@
+# Noscratch landing (download Worker): hero → できること → はじめ方 → ダウンロード (nothing is downloaded).
+# Local: pnpm install --frozen-lockfile --ignore-scripts; then in apps/landing: pnpm dev (http://127.0.0.1:4186).
+# Recorded with nowly-lab/implementation's scripts/demo-video/demo_take.py web (see its demo-nowly skill).
+url: http://127.0.0.1:4186/
+---
+- launchApp
+# Wait so OpenScreen starts recording before the first action.
+- extendedWaitUntil:
+    visible: "Never shown text"
+    timeout: 9000
+    optional: true
+- assertVisible: "会話の続きから、仕事を。"
+- tapOn:
+    text: "できること"
+    label: "できることを見る"
+- extendedWaitUntil:
+    visible: "会話から、すぐ作業へ。"
+    timeout: 10000
+# The header is not sticky: scroll down the page from here.
+- scrollUntilVisible:
+    element:
+      text: "Macアプリをインストール"
+    direction: DOWN
+    label: "はじめ方は3ステップ"
+- scrollUntilVisible:
+    element:
+      text: "次の一手を、.*"
+    direction: DOWN
+    label: "Mac と Chrome 拡張で使う"
+# Hold the last screen briefly before the take ends.
+- extendedWaitUntil:
+    visible: "Never shown text"
+    timeout: 2500
+    optional: true

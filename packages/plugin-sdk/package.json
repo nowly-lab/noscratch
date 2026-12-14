@@ -1,0 +1,54 @@
+{
+  "name": "@opentabs-dev/plugin-sdk",
+  "description": "SDK for building OpenTabs plugins \u2014 give AI agents tools to interact with any web application",
+  "keywords": [
+    "opentabs",
+    "mcp",
+    "modelcontextprotocol",
+    "ai-agent",
+    "browser",
+    "tooling/browser-build",
+    "plugin-sdk",
+    "opentabs-plugin"
+  ],
+  "version": "0.0.115",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/opentabs-dev/opentabs.git",
+    "directory": "platform/plugin-sdk"
+  },
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./pre-script": {
+      "types": "./dist/pre-script.d.ts",
+      "import": "./dist/pre-script.js"
+    }
+  },
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "tsc --build",
+    "generate:icons": "tsx scripts/generate-icon-names.ts"
+  },
+  "dependencies": {
+    "@opentabs-dev/shared": "workspace:*"
+  },
+  "peerDependencies": {
+    "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "happy-dom": "^20.10.3",
+    "lucide-react": "^1.18.0",
+    "zod": "4.6.7"
+  }
+}

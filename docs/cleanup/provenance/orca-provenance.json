@@ -1,0 +1,35 @@
+{
+  "repository": "orca",
+  "revision": "f06f24505ee0592202d989e2e03b5c230d05c920",
+  "files": [
+    {
+      "source": "components/right-sidebar/file-explorer-row-projection.ts",
+      "sha256": "61da7d4df2c6b055ad40673438e4a4b051102c33def5e213cc4f2ca7e9114a96"
+    },
+    {
+      "source": "components/right-sidebar/file-explorer-keyboard-navigation.ts",
+      "sha256": "1607134009ba7cd3ddbc259c5378e445fbd6d7f949e2f5f72790b043d0e2d034"
+    },
+    {
+      "source": "lib/file-type-icons.ts",
+      "sha256": "c588233c3ad08edf9448af2c8328db16176b8d27db6ba01e0bc8a489c54c7b1c"
+    },
+    {
+      "source": "lib/file-type-icon-extension-table.ts",
+      "sha256": "409bc309826dd1b8807596c1084c463e0f674e2548d7cd8fb8f4e5c92c97b514"
+    },
+    {
+      "source": "lib/file-type-icon-name-table.ts",
+      "sha256": "50c094a32e13aba77065d40750b8ffc5c6c74338f8508b277b7a47bfea19b5eb"
+    },
+    {
+      "source": "components/editor/image-viewer-zoom.ts",
+      "sha256": "1b5f8fc7f65f0824b1b3e72d72d3d75b4e250f9cc5bb1d45beae7f6a4df3b5b1"
+    },
+    {
+      "source": "lib/monaco-delayer-cancellation-guard.ts",
+      "sha256": "4baf654ae023be9d62e7c2e86211bfe46c7a085193046e689ac3a8eb29c91c3d"
+    }
+  ],
+  "adaptation": "Pure tree projection, keyboard navigation, file icons and image sizing copied verbatim. Minimal TreeNode replaces SSH/mutation owner types. UI rows, Monaco setup and lifecycle adapted to project-scoped read-only bridge; no upstream mutation APIs."
+}

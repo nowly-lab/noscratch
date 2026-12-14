@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Documentation only. service-owner generates each private plist with the
+current startup-generation, owned Node/launcher and installation identity.
+Never bootstrap this file or register a generation-less static job. -->
+<plist version="1.0"><dict><key>RunAtLoad</key><false/><key>KeepAlive</key><false/></dict></plist>

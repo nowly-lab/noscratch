@@ -1,0 +1,5 @@
+.wrangler/
+.vite/
+.next/
+.vinext/
+next-env.d.ts

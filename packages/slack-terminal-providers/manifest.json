@@ -1,0 +1,372 @@
+{
+  "version": 1,
+  "providers": [
+    {
+      "provider": "slack",
+      "pluginRoot": "plugins/slack",
+      "source": {
+        "repository": "https://github.com/opentabs-dev/opentabs",
+        "revision": "71f15f54ac664891726062d8632791548b3dcb8f",
+        "license": "MIT",
+        "paths": [
+          "plugins/slack/src/slack-api.ts"
+        ]
+      },
+      "draft": "terminal-text",
+      "attachments": "send-only",
+      "send": "bound-dispatcher-ledger",
+      "completeness": "paginated"
+    },
+    {
+      "provider": "chatwork",
+      "pluginRoot": "plugins/chatwork",
+      "source": {
+        "repository": "https://github.com/opentabs-dev/opentabs",
+        "revision": "71f15f54ac664891726062d8632791548b3dcb8f",
+        "license": "MIT",
+        "paths": [
+          "plugins/chatwork/src/chatwork-gateway.ts"
+        ]
+      },
+      "draft": "terminal-text",
+      "attachments": "unsupported",
+      "send": "bound-dispatcher-ledger",
+      "completeness": "partial"
+    },
+    {
+      "provider": "gmail",
+      "pluginRoot": "plugins/gmail",
+      "source": {
+        "repository": "nowly-lab/slack-extension",
+        "revision": "product-owned Task4",
+        "license": "private",
+        "paths": [
+          "src/gmail.ts"
+        ]
+      },
+      "draft": "terminal-text",
+      "attachments": "unsupported",
+      "send": "bound-dom-composer",
+      "completeness": "partial"
+    },
+    {
+      "provider": "x",
+      "pluginRoot": "plugins/x",
+      "source": {
+        "repository": "https://github.com/nowly-lab/noscratch",
+        "revision": "product-owned",
+        "license": "private",
+        "paths": [
+          "packages/slack-terminal-providers/src/x.ts"
+        ]
+      },
+      "draft": "terminal-text",
+      "attachments": "unsupported",
+      "send": "official-intent-composer",
+      "completeness": "partial"
+    },
+    {
+      "provider": "teams",
+      "pluginRoot": "plugins/teams",
+      "source": {
+        "repository": "https://github.com/nowly-lab/noscratch",
+        "revision": "product-owned",
+        "license": "private",
+        "paths": [
+          "packages/slack-terminal-providers/src/teams.ts"
+        ]
+      },
+      "draft": "terminal-text",
+      "attachments": "unsupported",
+      "send": "bound-dom-composer",
+      "completeness": "partial"
+    }
+  ],
+  "tools": [
+    {
+      "toolName": "slack__inspect_context",
+      "provider": "slack",
+      "classification": "read",
+      "purpose": "capture",
+      "target": "exact-connection-tab-account-conversation-thread-message",
+      "attachments": false,
+      "source": {
+        "repository": "https://github.com/opentabs-dev/opentabs",
+        "revision": "71f15f54ac664891726062d8632791548b3dcb8f",
+        "license": "MIT",
+        "paths": [
+          "plugins/slack/src/slack-api.ts"
+        ]
+      }
+    },
+    {
+      "toolName": "slack__read_thread",
+      "provider": "slack",
+      "classification": "read",
+      "purpose": "reply",
+      "target": "exact-connection-tab-account-conversation-thread-message",
+      "attachments": false,
+      "source": {
+        "repository": "https://github.com/opentabs-dev/opentabs",
+        "revision": "71f15f54ac664891726062d8632791548b3dcb8f",
+        "license": "MIT",
+        "paths": [
+          "plugins/slack/src/slack-api.ts"
+        ]
+      }
+    },
+    {
+      "toolName": "chatwork__inspect_context",
+      "provider": "chatwork",
+      "classification": "read",
+      "purpose": "capture",
+      "target": "exact-connection-tab-account-conversation-thread-message",
+      "attachments": false,
+      "source": {
+        "repository": "https://github.com/opentabs-dev/opentabs",
+        "revision": "71f15f54ac664891726062d8632791548b3dcb8f",
+        "license": "MIT",
+        "paths": [
+          "plugins/chatwork/src/chatwork-gateway.ts"
+        ]
+      }
+    },
+    {
+      "toolName": "chatwork__read_messages",
+      "provider": "chatwork",
+      "classification": "read",
+      "purpose": "reply",
+      "target": "exact-connection-tab-account-conversation-thread-message",
+      "attachments": false,
+      "source": {
+        "repository": "https://github.com/opentabs-dev/opentabs",
+        "revision": "71f15f54ac664891726062d8632791548b3dcb8f",
+        "license": "MIT",
+        "paths": [
+          "plugins/chatwork/src/chatwork-gateway.ts"
+        ]
+      }
+    },
+    {
+      "toolName": "gmail__inspect_context",
+      "provider": "gmail",
+      "classification": "read",
+      "purpose": "capture",
+      "target": "exact-connection-tab-account-conversation-thread-message",
+      "attachments": false,
+      "source": {
+        "repository": "nowly-lab/slack-extension",
+        "revision": "product-owned Task4",
+        "license": "private",
+        "paths": [
+          "src/gmail.ts"
+        ]
+      }
+    },
+    {
+      "toolName": "gmail__read_messages",
+      "provider": "gmail",
+      "classification": "read",
+      "purpose": "reply",
+      "target": "exact-connection-tab-account-conversation-thread-message",
+      "attachments": false,
+      "source": {
+        "repository": "nowly-lab/slack-extension",
+        "revision": "product-owned Task4",
+        "license": "private",
+        "paths": [
+          "src/gmail.ts"
+        ]
+      }
+    },
+    {
+      "toolName": "gmail__send_message",
+      "provider": "gmail",
+      "classification": "mutation",
+      "purpose": "reply",
+      "published": true,
+      "enablement": "Presses Gmail's own Reply all (or Reply) and Send for the bound message only. Bound dispatcher with durable operationId ledger",
+      "target": "exact-connection-tab-account-conversation-thread-message",
+      "attachments": false,
+      "source": {
+        "repository": "nowly-lab/slack-extension",
+        "revision": "product-owned Task4",
+        "license": "private",
+        "paths": [
+          "src/gmail.ts"
+        ]
+      }
+    },
+    {
+      "toolName": "slack__send_message",
+      "provider": "slack",
+      "classification": "mutation",
+      "purpose": "reply",
+      "published": true,
+      "enablement": "Bound dispatcher with durable operationId ledger",
+      "target": "exact-connection-tab-account-conversation-thread-message",
+      "attachments": false,
+      "source": {
+        "repository": "https://github.com/opentabs-dev/opentabs",
+        "revision": "71f15f54ac664891726062d8632791548b3dcb8f",
+        "license": "MIT",
+        "paths": [
+          "plugins/slack/src/slack-api.ts"
+        ]
+      }
+    },
+    {
+      "toolName": "slack__files_ready",
+      "provider": "slack",
+      "classification": "read",
+      "purpose": "attachment",
+      "target": "exact-connection-tab-account-conversation-thread-message",
+      "attachments": false,
+      "source": {
+        "repository": "https://github.com/opentabs-dev/opentabs",
+        "revision": "71f15f54ac664891726062d8632791548b3dcb8f",
+        "license": "MIT",
+        "paths": [
+          "plugins/slack/src/slack-api.ts"
+        ]
+      }
+    },
+    {
+      "toolName": "slack__send_files",
+      "provider": "slack",
+      "classification": "mutation",
+      "purpose": "attachment",
+      "published": true,
+      "enablement": "Bound dispatcher with durable operationId ledger; files confirmed in the Mac app",
+      "target": "exact-connection-tab-account-conversation-thread-message",
+      "attachments": true,
+      "source": {
+        "repository": "https://github.com/opentabs-dev/opentabs",
+        "revision": "71f15f54ac664891726062d8632791548b3dcb8f",
+        "license": "MIT",
+        "paths": [
+          "plugins/slack/src/slack-api.ts"
+        ]
+      }
+    },
+    {
+      "toolName": "chatwork__send_message",
+      "provider": "chatwork",
+      "classification": "mutation",
+      "purpose": "reply",
+      "published": true,
+      "enablement": "Bound dispatcher with durable operationId ledger",
+      "target": "exact-connection-tab-account-conversation-thread-message",
+      "attachments": false,
+      "source": {
+        "repository": "https://github.com/opentabs-dev/opentabs",
+        "revision": "71f15f54ac664891726062d8632791548b3dcb8f",
+        "license": "MIT",
+        "paths": [
+          "plugins/chatwork/src/chatwork-gateway.ts"
+        ]
+      }
+    },
+    {
+      "toolName": "x__inspect_context",
+      "provider": "x",
+      "classification": "read",
+      "purpose": "capture",
+      "target": "exact-connection-tab-account-conversation-thread-message",
+      "attachments": false,
+      "source": {
+        "repository": "https://github.com/nowly-lab/noscratch",
+        "revision": "product-owned",
+        "license": "private",
+        "paths": [
+          "packages/slack-terminal-providers/src/x.ts"
+        ]
+      }
+    },
+    {
+      "toolName": "x__read_posts",
+      "provider": "x",
+      "classification": "read",
+      "purpose": "reply",
+      "target": "exact-connection-tab-account-conversation-thread-message",
+      "attachments": false,
+      "source": {
+        "repository": "https://github.com/nowly-lab/noscratch",
+        "revision": "product-owned",
+        "license": "private",
+        "paths": [
+          "packages/slack-terminal-providers/src/x.ts"
+        ]
+      }
+    },
+    {
+      "toolName": "x__open_composer",
+      "provider": "x",
+      "classification": "mutation",
+      "purpose": "reply",
+      "published": true,
+      "enablement": "Opens the official X composer only; the user presses Post. Bound dispatcher with durable operationId ledger",
+      "target": "exact-connection-tab-account-conversation-thread-message",
+      "attachments": false,
+      "source": {
+        "repository": "https://github.com/nowly-lab/noscratch",
+        "revision": "product-owned",
+        "license": "private",
+        "paths": [
+          "packages/slack-terminal-providers/src/x.ts"
+        ]
+      }
+    },
+    {
+      "toolName": "teams__inspect_context",
+      "provider": "teams",
+      "classification": "read",
+      "purpose": "capture",
+      "target": "exact-connection-tab-account-conversation-thread-message",
+      "attachments": false,
+      "source": {
+        "repository": "https://github.com/nowly-lab/noscratch",
+        "revision": "product-owned",
+        "license": "private",
+        "paths": [
+          "packages/slack-terminal-providers/src/teams.ts"
+        ]
+      }
+    },
+    {
+      "toolName": "teams__read_messages",
+      "provider": "teams",
+      "classification": "read",
+      "purpose": "reply",
+      "target": "exact-connection-tab-account-conversation-thread-message",
+      "attachments": false,
+      "source": {
+        "repository": "https://github.com/nowly-lab/noscratch",
+        "revision": "product-owned",
+        "license": "private",
+        "paths": [
+          "packages/slack-terminal-providers/src/teams.ts"
+        ]
+      }
+    },
+    {
+      "toolName": "teams__send_message",
+      "provider": "teams",
+      "classification": "mutation",
+      "purpose": "reply",
+      "published": true,
+      "enablement": "Pastes into the open Teams chat's own editor and presses its Send button for the bound chat only (plain message, no quote). Bound dispatcher with durable operationId ledger",
+      "target": "exact-connection-tab-account-conversation-thread-message",
+      "attachments": false,
+      "source": {
+        "repository": "https://github.com/nowly-lab/noscratch",
+        "revision": "product-owned",
+        "license": "private",
+        "paths": [
+          "packages/slack-terminal-providers/src/teams.ts"
+        ]
+      }
+    }
+  ],
+  "bridgeVersion": 1
+}

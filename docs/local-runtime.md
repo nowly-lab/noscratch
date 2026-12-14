@@ -1,0 +1,59 @@
+# Noscratch shared local runtime
+
+The shared runtime (`packages/slack-terminal-runtime`, CLI `apps/local-server`, artifact tooling `tooling/local-runtime`) is independent of Electron. Build on the target Mac architecture with Node 24.20+:
+
+```sh
+pnpm --filter dwarf-desktop-sandbox terminal:prepare
+pnpm --filter dwarf-desktop-sandbox terminal:build
+pnpm --filter dwarf-desktop-sandbox terminal:extension
+pnpm --dir tooling/local-runtime build
+pnpm --dir tooling/local-runtime test
+```
+
+`SLACK_TERMINAL_BUNDLE_NODE` selects an absolute Node binary; `SLACK_TERMINAL_NODE_LICENSE` selects its matching license (default: `../LICENSE` relative to its `bin` directory). The build executes that binary, rejects cross-architecture builds, packages its native PTY dependencies and the owned browser bridge, refuses any `@opentabs-dev/*` dependency, and runs the actual PTY/server smoke check (`smoke`) with empty `PATH`. It produces `.dwarf/local-runtime/artifact` and `artifact.tar.gz`. Only the architecture actually executed is verified. `artifact.json` lists every file hash, executable mode and internal symlink; `notices/inventory.json` records source revisions, dependency versions/licenses and Node provenance. No external Node or `.app` is required after extraction. `tooling/local-runtime/verify-independent-build` checks that the product graph builds without the cloned OpenTabs framework.
+
+The extension and provider files must come from one `terminal:extension` build. Packaging rejects different IIFE hashes, embedded readiness hashes, source-map bytes or extension adapter bytes. The extension has no manifest `key`. The allowed extension IDs are defined only in `packages/slack-terminal-runtime/src/extension-origins.cts`: the legacy keyed ID `pjkdpflanamfnnagnjidmjgnlmflhpgn`, the Chrome Web Store ID `aegmikojilonbnbfahefjbgjeiofnimc`, and the ID Chrome derives from the canonical unpacked folder `~/Noscratch/Noscratch-Chrome` (SHA-256 of the native-realpath absolute path, as Chromium `GenerateIdForPath` computes it after `MakeAbsoluteFilePath`). Install writes all of them to the native host's `allowed_origins`, and bootstrap rewrites a registration that differs. The native host, terminal server and browser bridge accept only these origins. To connect a development build, copy `.dwarf/terminal/extension` to `~/Noscratch/Noscratch-Chrome` and reload it.
+
+Install from an extracted artifact:
+
+```sh
+/path/to/artifact/bin/node /path/to/artifact/cli/src/cli.cjs install \
+  --artifact /path/to/artifact \
+  --profile "$HOME/Library/Application Support/Slack Terminal"
+```
+
+`--stage` copies and verifies the release without activation. `--no-register-host` avoids Chrome registration for isolated fixtures. The API is `installRuntime({artifact, profile, activate})`; activation is opt-in for API callers. Installation keeps releases at `<profile>/runtime/versions/<hash>`, the current pointer at `runtime/current`, and stable commands at `<profile>/bin/slack-terminal` and `<profile>/bin/chrome-native-host`. The profile's saved folders, identities and extension storage survive updates. Workspace schema 1 gets an exact-byte backup before migration. The private backup path is included in the receipt; never publish its contents.
+
+The service record (`service-install.json`) and browser-bridge record (`browser-bridge-install.json`) identify the same artifact, Node and installation ID; a legacy `opentabs-install.json` is read only as backup/migration input. Activation holds the existing service transaction/running locks, probes the candidate with a disposable profile, then switches metadata and the current pointer. Failure restores prior metadata/settings/current release. A verified running service, unresolved live startup lock or legacy app session stages the release for later activation; installation never kills a process. For the legacy migration, close the old Slack Terminal / Noscratch sessions and app, then repeat installation. Existing stopped LaunchAgents are checked against their old private registration receipt, exact plist, program and installation marker before unloading. Foreign/running jobs are refused. The stable launchers `<profile>/bin/launcher.cjs` and `native-host.cjs` are copied verbatim from the release's `templates/` (checked TypeScript emitted by tsc); they derive the profile from their own location and the release from `runtime-active.json`. Jobs are generated per start with a startup generation; `service-template.plist` is documentation only, not a registration template.
+
+A private `runtime-installing.json` marker prevents launch after an interrupted activation. Its `backup` identifies `recovery.json`, containing the original metadata, current pointer, all four stable launchers and external native-host manifest, including file modes and explicit absence. Before-images and intended replacement contents are persisted before mutation. Normal caught activation failures and desktop backup/swap/verification failures use this same snapshot, including an initial legacy migration with no previous shared release.
+
+For manual recovery, use the extracted artifact's Node (the stable launcher is blocked while the marker exists):
+
+```sh
+/path/to/artifact/bin/node /path/to/artifact/install.mjs \
+  --artifact /path/to/artifact \
+  --profile "$HOME/Library/Application Support/Slack Terminal" \
+  --restore /absolute/backup/path/from/the/receipt/or/marker
+```
+
+Recovery refuses a running service, a stale transaction, foreign native-host destination or externally replaced installation file. Settings writers and recovery record private PID/token ownership before touching settings. Recovery uses the existing service lock protocol to reclaim a settings lock only when its owner is provably dead; live, reused-PID, unreadable and ownerless locks remain untouched with PROFILE_LOCKED. It never kills a writer or blindly removes an old lock directory. It restores installation metadata, current pointer, launcher contents/modes and native-host registration, then clears the marker only after success. Workspace migration before/after contents are recorded inside the existing settings lock. Workspace files are restored under that lock only while the saved workspace content still matches the installer's migration; a successful later workspace edit and its migration backup are retained. Files not migrated by this installation are never rolled back as settings. Retain all release directories and backups until verification is complete. Automatic recovery after process/power interruption is not performed.
+
+Codex is a separate prerequisite. The installer reuses `doctor`'s actual version, remote/app-server/queue flags, authentication and effective MCP configuration verification. It records the verified absolute executable in service metadata; the reply process uses that exact path even with a restricted service `PATH`. No global Codex/MCP settings or sandbox/approval policy are changed. An installed but missing/unauthenticated/unsupported Codex produces `ready:false`, explicit next steps and a nonzero CLI exit status; it is not ready for reply acceptance. After installing/authenticating Codex, repeat installation with `SLACK_TERMINAL_CODEX_PATH=/absolute/executable` and run:
+
+```sh
+"$HOME/Library/Application Support/Slack Terminal/bin/slack-terminal" doctor
+"$HOME/Library/Application Support/Slack Terminal/bin/slack-terminal" start
+"$HOME/Library/Application Support/Slack Terminal/bin/slack-terminal" status
+"$HOME/Library/Application Support/Slack Terminal/bin/slack-terminal" stop
+```
+
+Optional Electron packaging uses `pnpm --filter dwarf-desktop-sandbox terminal:package`; it embeds exactly the same verified artifact and reports matching runtime hashes. `terminal:install` builds current desktop/extension/artifact assets, stages and signs the app, refuses a still-open installed app, activates the shared artifact, swaps `/Applications/Noscratch.app` (from `product-brand.json`; a legacy `/Applications/Slack Terminal.app` is accepted only as migration input) with a timestamped backup and verifies the installed signature/inventory. It never rewrites native host registration to an app or worktree path. The receipt exposes `extensionSource` in the activated release. Updating a developer's unpacked extension is a manual step, not performed by the installer: copy that exact extension artifact into the existing stable `<profile>/extension` directory with a backup and full hash/mode verification, then reload the existing Chrome registration and relevant provider tabs. Do not change the unpacked-extension path on each release or recreate its registration/storage. Installation and native/browser acceptance remain separate evidence.
+
+## Claude Code MCP (`slack-terminal mcp`)
+
+`slack-terminal mcp` serves an MCP over stdio for the person's own Claude Code. It does what the Mac app does for a reply, through the same management connection and credential: list replies and pending sends (`noscratch_list`), read the reply LLM's screen as text (`noscratch_read`), type an instruction and press Enter (`noscratch_instruct`; control moves to this client, as when typing in the Mac app), send or cancel a pending send (`noscratch_send`, `noscratch_cancel`), end a reply (`noscratch_stop`), and read or change the reply roles (`noscratch_roles`, `noscratch_set_roles`). Sending and ending a reply always ask the person through MCP elicitation (Claude Code declares it even in bypass-permissions mode, where no tool prompt appears); a client without elicitation cannot send or end a reply (`CONFIRMATION_UNAVAILABLE`). It never starts the service: without a running Noscratch every tool answers `NOT_RUNNING`. Replies still start from the Chrome extension. The reply LLMs never see this MCP (their MCP configuration is isolated), so a reply LLM cannot send its own draft. Register it once:
+
+```sh
+claude mcp add -s user noscratch -- "$HOME/Library/Application Support/Slack Terminal/bin/slack-terminal" mcp
+```

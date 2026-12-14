@@ -1,0 +1,40 @@
+{
+  "name": "@dwarf/browser-build",
+  "description": "Turns tabs into tools",
+  "keywords": [
+    "opentabs",
+    "mcp",
+    "mcp-server",
+    "modelcontextprotocol",
+    "browser",
+    "chrome-extension",
+    "ai-agent",
+    "browser-automation",
+    "plugin-system"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/opentabs-dev/opentabs"
+  },
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">= 22.0.0"
+  },
+  "scripts": {
+    "type-check": "tsc --build",
+    "lint": "biome lint .",
+    "lint:fix": "biome lint --fix .",
+    "format": "biome format --write .",
+    "format:check": "biome check --formatter-enabled=true --linter-enabled=false .",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.5.0",
+    "@opentabs-dev/shared": "workspace:*",
+    "@types/node": "24.19.2",
+    "typescript": "^6.0.3",
+    "vitest": "4.1.12"
+  }
+}

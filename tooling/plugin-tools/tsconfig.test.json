@@ -1,0 +1,9 @@
+{
+  "extends": "../browser-build/tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "noEmit": true
+  },
+  "include": ["src/**/*.test.ts"],
+  "references": [{ "path": "." }]
+}

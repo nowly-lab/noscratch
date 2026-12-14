@@ -1,0 +1,46 @@
+{
+  "name": "noscratch",
+  "private": true,
+  "description": "Noscratch: run it from GitHub in development mode with npx -y github:nowly-lab/noscratch",
+  "bin": {
+    "noscratch-dev": "bin/noscratch-dev.mjs"
+  },
+  "files": [
+    "bin/"
+  ],
+  "scripts": {
+    "typecheck": "node tooling/typescript/check.mts",
+    "codegraph": "DO_NOT_TRACK=1 CODEGRAPH_TELEMETRY=0 codegraph",
+    "codegraph:init": "pnpm codegraph init --yes",
+    "codegraph:sync": "pnpm codegraph sync",
+    "codegraph:status": "pnpm codegraph status",
+    "test:tooling": "node --test tooling/typescript/*.test.mts",
+    "release": "node scripts/release.mts",
+    "release:web": "node scripts/release.mts web",
+    "release:mac": "node scripts/release.mts mac",
+    "release:brew": "node scripts/release.mts brew",
+    "release:chrome": "node scripts/release.mts chrome",
+    "release:store": "node scripts/release.mts store",
+    "test:release": "node --test tests/release.test.mts tests/chrome-web-store.test.mts tests/homebrew-cask.test.mts",
+    "test:browser-packages": "pnpm --filter @dwarf/browser-build test",
+    "dev": "pnpm --dir apps/desktop dev:terminal",
+    "dev:terminal": "pnpm --dir apps/desktop dev:terminal",
+    "dev:check-offline": "node apps/desktop/check-offline.mts",
+    "test:npx": "node --test tests/npx-dev.test.mts"
+  },
+  "devDependencies": {
+    "@colbymchenry/codegraph": "1.6.0",
+    "@types/chrome": "^0.1.43",
+    "@types/node": "24.19.2",
+    "@types/react": "^19.2.17",
+    "@types/react-dom": "^19.2.3",
+    "pnpm": "10.34.9",
+    "tsx": "^4.22.4",
+    "typescript": "^6.0.3",
+    "vitest": "4.1.12"
+  },
+  "packageManager": "pnpm@10.34.9",
+  "engines": {
+    "node": ">=24.20.0"
+  }
+}

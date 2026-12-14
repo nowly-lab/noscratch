@@ -1,0 +1,26 @@
+{
+  "sourceRoot": "(private source checkout of nowly-lab/nowly-terminal)",
+  "baseCommit": "fefc76944d71868a2b74913b226fa49facfc4923",
+  "baseVersion": "0.2.1",
+  "published": false,
+  "createdAt": "2026-09-25T03:18:25.832086+00:00",
+  "artifact": "nowly-lab-terminal-0.2.1-image-drop-7d15655c33a2.tgz",
+  "sha256": "7d15655c33a29c762995beebd2154b7a22f778da25f33b20cde3c7daaf5a8003",
+  "sourceFiles": {
+    "src/browser.ts": "c6b0b7f9b40a6b45b85d834a8ee65edd4c0c6cd0a5aacdc0ebc89a9713acc99d",
+    "src/react.tsx": "66941f882c33fbd071858fbc3db2059ceffc819ca652d8ffdcca613f2c451a62",
+    "src/workspace.tsx": "fe4fd439d2d0940c8d8b921162a0582240feafdefdc598e018bf9e65261b66c6",
+    "src/file-drop.ts": "c4056314c70cc85175b6f7df5ed4b631a50b18c4b80dcb05e86e672d99df8e5d",
+    "tests/file-drop.test.ts": "fbc9d141e008f2c64a972b07fa51fe2e840c4ec7661972dfddcb67b2dcf33a89",
+    "README.md": "a253b9638e77028e94a6e40a1419bed922fb654ca1650d1142d1a9eb3cb3cb93"
+  },
+  "verification": {
+    "packageTypecheck": "passed",
+    "packageTests": 62,
+    "packageTestFiles": 10,
+    "dropRegressionTests": 10,
+    "packageBuild": "passed",
+    "codexRuntimeSourceUnchanged": true,
+    "review": "Package subagent verified; parent integrated immutable npm pack and passed app compatibility tests"
+  }
+}

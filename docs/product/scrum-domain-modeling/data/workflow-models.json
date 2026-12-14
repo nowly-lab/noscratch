@@ -1,0 +1,1759 @@
+{
+  "schema": "workflow-models/v1",
+  "title": "状態と遷移",
+  "checked": {
+    "revision": "bcd5dfb0a2616a2767352dfc6745ad763108d64f",
+    "date": "2026-11-08"
+  },
+  "summary": "コードで確認できた遷移を記載する。未定義セルは各ライフサイクルのホットスポットに対応し、禁止や無視を推測で補わない。",
+  "lifecycles": [
+    {
+      "id": "capture-life",
+      "name": "キャプチャの消費",
+      "domain": "capture",
+      "summary": "観測できた処理を状態へ投影したもの。未定義セルは「capture-life-matrix」の調査範囲として残す。",
+      "states": [
+        {
+          "id": "available",
+          "name": "発行済み",
+          "initial": true
+        },
+        {
+          "id": "used",
+          "name": "使用済み"
+        },
+        {
+          "id": "expired",
+          "name": "期限切れ"
+        }
+      ],
+      "transitions": [
+        {
+          "from": "available",
+          "on": "start-command",
+          "to": "used",
+          "guard": "主体・対象が一致し期限内",
+          "effect": "非同期再照合の前に使用済みにする。再照合失敗でも再利用しない",
+          "evidence": [
+            {
+              "path": "packages/slack-terminal-runtime/src/reply-capture.cts",
+              "symbol": "createReplyCapture",
+              "role": "rule"
+            }
+          ]
+        },
+        {
+          "from": "available",
+          "on": "capture-expire-command",
+          "to": "expired",
+          "guard": "expiresAt <= now",
+          "effect": "以後の解決を拒否",
+          "evidence": [
+            {
+              "path": "packages/slack-terminal-runtime/src/reply-capture.cts",
+              "symbol": "createReplyCapture",
+              "role": "rule"
+            }
+          ]
+        },
+        {
+          "from": "used",
+          "on": "capture-expire-command",
+          "to": "expired",
+          "guard": "expiresAt <= now",
+          "effect": "期限切れが使用済みより先に判定される",
+          "evidence": [
+            {
+              "path": "packages/slack-terminal-runtime/src/reply-capture.cts",
+              "symbol": "createReplyCapture",
+              "role": "rule"
+            }
+          ]
+        }
+      ],
+      "rejections": [
+        {
+          "state": "used",
+          "on": "start-command",
+          "kind": "invalid",
+          "reason": "期限内は CAPTURE_USED。期限後は CAPTURE_EXPIRED。"
+        },
+        {
+          "state": "expired",
+          "on": "start-command",
+          "kind": "invalid",
+          "reason": "CAPTURE_EXPIRED"
+        },
+        {
+          "state": "expired",
+          "on": "capture-expire-command",
+          "kind": "ignored",
+          "reason": "失効を取り消す処理はない"
+        }
+      ]
+    },
+    {
+      "id": "ledger-life",
+      "name": "送信操作台帳",
+      "domain": "send",
+      "summary": "観測できた処理を状態へ投影したもの。未定義セルは「ledger-life-matrix」の調査範囲として残す。",
+      "states": [
+        {
+          "id": "new",
+          "name": "未登録",
+          "initial": true
+        },
+        {
+          "id": "inflight",
+          "name": "送信受付済み"
+        },
+        {
+          "id": "finished",
+          "name": "結果記録済み"
+        }
+      ],
+      "transitions": [
+        {
+          "from": "new",
+          "on": "send-command",
+          "to": "inflight",
+          "guard": "操作 ID が有効、容量内",
+          "effect": "意図のダイジェストを fsync して保存",
+          "evidence": [
+            {
+              "path": "packages/slack-terminal-runtime/src/operation-ledger.cts",
+              "symbol": "createOperationLedger",
+              "role": "rule"
+            }
+          ]
+        },
+        {
+          "from": "inflight",
+          "on": "send-event",
+          "to": "finished",
+          "guard": "同じ意図",
+          "effect": "結果を永続化",
+          "evidence": [
+            {
+              "path": "packages/slack-terminal-runtime/src/operation-ledger.cts",
+              "symbol": "createOperationLedger",
+              "role": "rule"
+            }
+          ]
+        },
+        {
+          "from": "inflight",
+          "on": "ledger-restart-command",
+          "to": "finished",
+          "guard": "inflight が残存",
+          "effect": "OUTCOME_UNKNOWN を保存",
+          "evidence": [
+            {
+              "path": "packages/slack-terminal-runtime/src/operation-ledger.cts",
+              "symbol": "createOperationLedger",
+              "role": "rule"
+            }
+          ]
+        },
+        {
+          "from": "finished",
+          "on": "send-event",
+          "to": "finished",
+          "guard": "同じ意図",
+          "effect": "台帳関数自体は結果の再保存を受け付ける",
+          "evidence": [
+            {
+              "path": "packages/slack-terminal-runtime/src/operation-ledger.cts",
+              "symbol": "createOperationLedger",
+              "role": "rule"
+            }
+          ]
+        }
+      ],
+      "rejections": [
+        {
+          "state": "new",
+          "on": "send-event",
+          "kind": "invalid",
+          "reason": "Ledger intent mismatch"
+        },
+        {
+          "state": "new",
+          "on": "ledger-restart-command",
+          "kind": "ignored",
+          "reason": "登録されていない ID は追加しない"
+        },
+        {
+          "state": "inflight",
+          "on": "send-command",
+          "kind": "ignored",
+          "reason": "既存の結果または OUTCOME_UNKNOWN を返す"
+        },
+        {
+          "state": "finished",
+          "on": "send-command",
+          "kind": "ignored",
+          "reason": "同一意図の保存済み結果を返す。異なる意図は TARGET_MISMATCH"
+        },
+        {
+          "state": "finished",
+          "on": "ledger-restart-command",
+          "kind": "ignored",
+          "reason": "完了結果を維持する"
+        }
+      ]
+    },
+    {
+      "id": "session-life",
+      "name": "ターミナルの存続",
+      "domain": "session",
+      "summary": "観測できた処理を状態へ投影したもの。未定義セルは「session-life-matrix」の調査範囲として残す。",
+      "states": [
+        {
+          "id": "running",
+          "name": "実行中",
+          "initial": true
+        },
+        {
+          "id": "exited",
+          "name": "プロセス終了済み"
+        },
+        {
+          "id": "removed",
+          "name": "一覧から削除済み"
+        }
+      ],
+      "transitions": [
+        {
+          "from": "running",
+          "on": "exit-event",
+          "to": "exited",
+          "guard": "セッションが残り実行中",
+          "effect": "終了コードを保存",
+          "evidence": [
+            {
+              "path": "packages/slack-terminal-runtime/src/sessions.cts",
+              "symbol": "createSessionManager",
+              "role": "rule"
+            }
+          ]
+        },
+        {
+          "from": "running",
+          "on": "stop-command",
+          "to": "removed",
+          "guard": "対象が存在",
+          "effect": "子プロセスと購読等を終了",
+          "evidence": [
+            {
+              "path": "packages/slack-terminal-runtime/src/sessions.cts",
+              "symbol": "createSessionManager",
+              "role": "rule"
+            }
+          ]
+        },
+        {
+          "from": "exited",
+          "on": "stop-command",
+          "to": "removed",
+          "guard": "対象が存在",
+          "effect": "残存状態を終了処理",
+          "evidence": [
+            {
+              "path": "packages/slack-terminal-runtime/src/sessions.cts",
+              "symbol": "createSessionManager",
+              "role": "rule"
+            }
+          ]
+        },
+        {
+          "from": "running",
+          "on": "idle-command",
+          "to": "removed",
+          "guard": "idleState が idle",
+          "effect": "追跡済み、非 busy、1 時間経過",
+          "evidence": [
+            {
+              "path": "packages/slack-terminal-runtime/src/sessions.cts",
+              "symbol": "createSessionManager",
+              "role": "rule"
+            }
+          ]
+        },
+        {
+          "from": "exited",
+          "on": "idle-command",
+          "to": "removed",
+          "guard": "idleState が idle",
+          "effect": "終了済みでも活動条件を満たせば回収",
+          "evidence": [
+            {
+              "path": "packages/slack-terminal-runtime/src/sessions.cts",
+              "symbol": "createSessionManager",
+              "role": "rule"
+            }
+          ]
+        },
+        {
+          "from": "running",
+          "on": "control-command",
+          "to": "running",
+          "guard": "PTY が入力可能",
+          "effect": "操作権を取得して入力する",
+          "evidence": [
+            {
+              "path": "packages/slack-terminal-runtime/src/sessions.cts",
+              "symbol": "createSessionManager",
+              "role": "rule"
+            }
+          ]
+        }
+      ],
+      "rejections": [
+        {
+          "state": "exited",
+          "on": "control-command",
+          "kind": "invalid",
+          "reason": "EXITED"
+        }
+      ]
+    },
+    {
+      "id": "activity-life",
+      "name": "無操作判定",
+      "domain": "session",
+      "summary": "観測できた処理を状態へ投影したもの。未定義セルは「activity-life-matrix」の調査範囲として残す。",
+      "states": [
+        {
+          "id": "active",
+          "name": "追跡済み・活動あり",
+          "initial": true
+        },
+        {
+          "id": "busy",
+          "name": "ターンまたはツール実行中"
+        },
+        {
+          "id": "idle",
+          "name": "1 時間無操作"
+        },
+        {
+          "id": "unknown",
+          "name": "追跡不明"
+        }
+      ],
+      "transitions": [
+        {
+          "from": "active",
+          "on": "turn-start-command",
+          "to": "busy",
+          "guard": "turn-start",
+          "effect": "tracked を真にしカウンター加算",
+          "evidence": [
+            {
+              "path": "packages/slack-terminal-runtime/src/activity.cts",
+              "symbol": "idleState",
+              "role": "rule"
+            }
+          ]
+        },
+        {
+          "from": "idle",
+          "on": "turn-start-command",
+          "to": "busy",
+          "guard": "turn-start",
+          "effect": "追跡と時刻を更新",
+          "evidence": [
+            {
+              "path": "packages/slack-terminal-runtime/src/activity.cts",
+              "symbol": "idleState",
+              "role": "rule"
+            }
+          ]
+        },
+        {
+          "from": "unknown",
+          "on": "turn-start-command",
+          "to": "busy",
+          "guard": "turn-start",
+          "effect": "追跡を有効にする",
+          "evidence": [
+            {
+              "path": "packages/slack-terminal-runtime/src/activity.cts",
+              "symbol": "idleState",
+              "role": "rule"
+            }
+          ]
+        },
+        {
+          "from": "active",
+          "on": "idle-command",
+          "to": "idle",
+          "guard": "カウンター 0、1 時間経過",
+          "effect": "回収候補",
+          "evidence": [
+            {
+              "path": "packages/slack-terminal-runtime/src/activity.cts",
+              "symbol": "idleState",
+              "role": "rule"
+            }
+          ]
+        },
+        {
+          "from": "busy",
+          "on": "turn-end-command",
+          "to": "active",
+          "guard": "終了後の全カウンターが 0",
+          "effect": "時刻更新",
+          "evidence": [
+            {
+              "path": "packages/slack-terminal-runtime/src/activity.cts",
+              "symbol": "idleState",
+              "role": "rule"
+            }
+          ]
+        },
+        {
+          "from": "busy",
+          "on": "turn-end-command",
+          "to": "busy",
+          "guard": "他のターン・ツールが残る",
+          "effect": "カウンターを減らす",
+          "evidence": [
+            {
+              "path": "packages/slack-terminal-runtime/src/activity.cts",
+              "symbol": "idleState",
+              "role": "rule"
+            }
+          ]
+        },
+        {
+          "from": "idle",
+          "on": "control-command",
+          "to": "active",
+          "guard": "input または interaction",
+          "effect": "時刻更新",
+          "evidence": [
+            {
+              "path": "packages/slack-terminal-runtime/src/activity.cts",
+              "symbol": "idleState",
+              "role": "rule"
+            }
+          ]
+        },
+        {
+          "from": "active",
+          "on": "control-command",
+          "to": "active",
+          "guard": "input または interaction",
+          "effect": "時刻更新",
+          "evidence": [
+            {
+              "path": "packages/slack-terminal-runtime/src/activity.cts",
+              "symbol": "idleState",
+              "role": "rule"
+            }
+          ]
+        },
+        {
+          "from": "busy",
+          "on": "control-command",
+          "to": "busy",
+          "guard": "カウンターが正",
+          "effect": "活動時刻のみ更新",
+          "evidence": [
+            {
+              "path": "packages/slack-terminal-runtime/src/activity.cts",
+              "symbol": "idleState",
+              "role": "rule"
+            }
+          ]
+        }
+      ],
+      "rejections": [
+        {
+          "state": "unknown",
+          "on": "idle-command",
+          "kind": "ignored",
+          "reason": "tracked が false なら unknown のまま"
+        },
+        {
+          "state": "busy",
+          "on": "idle-command",
+          "kind": "ignored",
+          "reason": "カウンターが正なら busy を優先する"
+        }
+      ]
+    },
+    {
+      "id": "permission-life",
+      "name": "一回のツール許可",
+      "domain": "permission",
+      "summary": "観測できた処理を状態へ投影したもの。未定義セルは「permission-life-matrix」の調査範囲として残す。",
+      "states": [
+        {
+          "id": "admitted",
+          "name": "受付検証",
+          "initial": true
+        },
+        {
+          "id": "waiting",
+          "name": "判断待ち"
+        },
+        {
+          "id": "executing",
+          "name": "実行中"
+        },
+        {
+          "id": "rejected",
+          "name": "拒否・中止"
+        },
+        {
+          "id": "done",
+          "name": "呼び出し終了"
+        }
+      ],
+      "transitions": [
+        {
+          "from": "admitted",
+          "on": "permission-command",
+          "to": "waiting",
+          "guard": "ask で対象準備済み",
+          "effect": "期限付き判断を登録",
+          "evidence": [
+            {
+              "path": "apps/browser-extension/terminal/permissions.ts",
+              "symbol": "createPermissions",
+              "role": "rule"
+            }
+          ]
+        },
+        {
+          "from": "admitted",
+          "on": "permission-command",
+          "to": "executing",
+          "guard": "auto で検証成功",
+          "effect": "呼び出しを実行",
+          "evidence": [
+            {
+              "path": "apps/browser-extension/terminal/permissions.ts",
+              "symbol": "createPermissions",
+              "role": "rule"
+            }
+          ]
+        },
+        {
+          "from": "admitted",
+          "on": "permission-command",
+          "to": "rejected",
+          "guard": "off",
+          "effect": "PERMISSION_OFF",
+          "evidence": [
+            {
+              "path": "apps/browser-extension/terminal/permissions.ts",
+              "symbol": "createPermissions",
+              "role": "rule"
+            }
+          ]
+        },
+        {
+          "from": "waiting",
+          "on": "approval-command",
+          "to": "executing",
+          "guard": "期限・設定リビジョンが一致",
+          "effect": "許可後も実行直前に検証",
+          "evidence": [
+            {
+              "path": "apps/browser-extension/terminal/permissions.ts",
+              "symbol": "createPermissions",
+              "role": "rule"
+            }
+          ]
+        },
+        {
+          "from": "waiting",
+          "on": "approval-command",
+          "to": "rejected",
+          "guard": "拒否された",
+          "effect": "PERMISSION_DENIED",
+          "evidence": [
+            {
+              "path": "apps/browser-extension/terminal/permissions.ts",
+              "symbol": "createPermissions",
+              "role": "rule"
+            }
+          ]
+        },
+        {
+          "from": "waiting",
+          "on": "approval-expire-command",
+          "to": "rejected",
+          "guard": "承認待ちが期限を過ぎた",
+          "effect": "保留判断を拒否する（APPROVAL_EXPIRED）",
+          "evidence": [
+            {
+              "path": "apps/browser-extension/terminal/permissions.ts",
+              "symbol": "createPermissions",
+              "role": "rule"
+            }
+          ]
+        },
+        {
+          "from": "waiting",
+          "on": "permission-event",
+          "to": "rejected",
+          "guard": "権限設定が変わった（設定リビジョン不一致）",
+          "effect": "保留判断を拒否する（PERMISSION_CHANGED）",
+          "evidence": [
+            {
+              "path": "apps/browser-extension/terminal/permissions.ts",
+              "symbol": "createPermissions",
+              "role": "rule"
+            }
+          ]
+        },
+        {
+          "from": "waiting",
+          "on": "tool-cancel-command",
+          "to": "rejected",
+          "guard": "要求が中止された",
+          "effect": "保留判断を拒否する（PERMISSION_CANCELLED）",
+          "evidence": [
+            {
+              "path": "apps/browser-extension/terminal/permissions.ts",
+              "symbol": "createPermissions",
+              "role": "rule"
+            }
+          ]
+        },
+        {
+          "from": "executing",
+          "on": "tool-finish-event",
+          "to": "done",
+          "guard": "work が完了または例外",
+          "effect": "finally で active を削除",
+          "evidence": [
+            {
+              "path": "apps/browser-extension/terminal/permissions.ts",
+              "symbol": "createPermissions",
+              "role": "rule"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "readiness-life",
+      "name": "LLM 開始準備の再確認",
+      "domain": "setup",
+      "summary": "観測できた処理を状態へ投影したもの。未定義セルは「readiness-life-matrix」の調査範囲として残す。",
+      "states": [
+        {
+          "id": "app-required",
+          "name": "アプリ起動が必要",
+          "initial": true
+        },
+        {
+          "id": "install-required",
+          "name": "CLI が必要"
+        },
+        {
+          "id": "login-required",
+          "name": "ログインが必要"
+        },
+        {
+          "id": "update-required",
+          "name": "CLI 更新が必要"
+        },
+        {
+          "id": "ready",
+          "name": "準備完了"
+        }
+      ],
+      "transitions": [
+        {
+          "from": "app-required",
+          "on": "readiness-command",
+          "to": "app-required",
+          "guard": "再確認結果が アプリ起動が必要",
+          "effect": "現在の環境から再計算する",
+          "evidence": [
+            {
+              "path": "apps/local-server/src/llm-readiness.cts",
+              "symbol": "checkLlmReadiness",
+              "role": "rule"
+            }
+          ]
+        },
+        {
+          "from": "app-required",
+          "on": "readiness-command",
+          "to": "install-required",
+          "guard": "再確認結果が CLI が必要",
+          "effect": "現在の環境から再計算する",
+          "evidence": [
+            {
+              "path": "apps/local-server/src/llm-readiness.cts",
+              "symbol": "checkLlmReadiness",
+              "role": "rule"
+            }
+          ]
+        },
+        {
+          "from": "app-required",
+          "on": "readiness-command",
+          "to": "login-required",
+          "guard": "再確認結果が ログインが必要",
+          "effect": "現在の環境から再計算する",
+          "evidence": [
+            {
+              "path": "apps/local-server/src/llm-readiness.cts",
+              "symbol": "checkLlmReadiness",
+              "role": "rule"
+            }
+          ]
+        },
+        {
+          "from": "app-required",
+          "on": "readiness-command",
+          "to": "update-required",
+          "guard": "再確認結果が CLI 更新が必要",
+          "effect": "現在の環境から再計算する",
+          "evidence": [
+            {
+              "path": "apps/local-server/src/llm-readiness.cts",
+              "symbol": "checkLlmReadiness",
+              "role": "rule"
+            }
+          ]
+        },
+        {
+          "from": "app-required",
+          "on": "readiness-command",
+          "to": "ready",
+          "guard": "再確認結果が 準備完了",
+          "effect": "現在の環境から再計算する",
+          "evidence": [
+            {
+              "path": "apps/local-server/src/llm-readiness.cts",
+              "symbol": "checkLlmReadiness",
+              "role": "rule"
+            }
+          ]
+        },
+        {
+          "from": "install-required",
+          "on": "readiness-command",
+          "to": "app-required",
+          "guard": "再確認結果が アプリ起動が必要",
+          "effect": "現在の環境から再計算する",
+          "evidence": [
+            {
+              "path": "apps/local-server/src/llm-readiness.cts",
+              "symbol": "checkLlmReadiness",
+              "role": "rule"
+            }
+          ]
+        },
+        {
+          "from": "install-required",
+          "on": "readiness-command",
+          "to": "install-required",
+          "guard": "再確認結果が CLI が必要",
+          "effect": "現在の環境から再計算する",
+          "evidence": [
+            {
+              "path": "apps/local-server/src/llm-readiness.cts",
+              "symbol": "checkLlmReadiness",
+              "role": "rule"
+            }
+          ]
+        },
+        {
+          "from": "install-required",
+          "on": "readiness-command",
+          "to": "login-required",
+          "guard": "再確認結果が ログインが必要",
+          "effect": "現在の環境から再計算する",
+          "evidence": [
+            {
+              "path": "apps/local-server/src/llm-readiness.cts",
+              "symbol": "checkLlmReadiness",
+              "role": "rule"
+            }
+          ]
+        },
+        {
+          "from": "install-required",
+          "on": "readiness-command",
+          "to": "update-required",
+          "guard": "再確認結果が CLI 更新が必要",
+          "effect": "現在の環境から再計算する",
+          "evidence": [
+            {
+              "path": "apps/local-server/src/llm-readiness.cts",
+              "symbol": "checkLlmReadiness",
+              "role": "rule"
+            }
+          ]
+        },
+        {
+          "from": "install-required",
+          "on": "readiness-command",
+          "to": "ready",
+          "guard": "再確認結果が 準備完了",
+          "effect": "現在の環境から再計算する",
+          "evidence": [
+            {
+              "path": "apps/local-server/src/llm-readiness.cts",
+              "symbol": "checkLlmReadiness",
+              "role": "rule"
+            }
+          ]
+        },
+        {
+          "from": "login-required",
+          "on": "readiness-command",
+          "to": "app-required",
+          "guard": "再確認結果が アプリ起動が必要",
+          "effect": "現在の環境から再計算する",
+          "evidence": [
+            {
+              "path": "apps/local-server/src/llm-readiness.cts",
+              "symbol": "checkLlmReadiness",
+              "role": "rule"
+            }
+          ]
+        },
+        {
+          "from": "login-required",
+          "on": "readiness-command",
+          "to": "install-required",
+          "guard": "再確認結果が CLI が必要",
+          "effect": "現在の環境から再計算する",
+          "evidence": [
+            {
+              "path": "apps/local-server/src/llm-readiness.cts",
+              "symbol": "checkLlmReadiness",
+              "role": "rule"
+            }
+          ]
+        },
+        {
+          "from": "login-required",
+          "on": "readiness-command",
+          "to": "login-required",
+          "guard": "再確認結果が ログインが必要",
+          "effect": "現在の環境から再計算する",
+          "evidence": [
+            {
+              "path": "apps/local-server/src/llm-readiness.cts",
+              "symbol": "checkLlmReadiness",
+              "role": "rule"
+            }
+          ]
+        },
+        {
+          "from": "login-required",
+          "on": "readiness-command",
+          "to": "update-required",
+          "guard": "再確認結果が CLI 更新が必要",
+          "effect": "現在の環境から再計算する",
+          "evidence": [
+            {
+              "path": "apps/local-server/src/llm-readiness.cts",
+              "symbol": "checkLlmReadiness",
+              "role": "rule"
+            }
+          ]
+        },
+        {
+          "from": "login-required",
+          "on": "readiness-command",
+          "to": "ready",
+          "guard": "再確認結果が 準備完了",
+          "effect": "現在の環境から再計算する",
+          "evidence": [
+            {
+              "path": "apps/local-server/src/llm-readiness.cts",
+              "symbol": "checkLlmReadiness",
+              "role": "rule"
+            }
+          ]
+        },
+        {
+          "from": "update-required",
+          "on": "readiness-command",
+          "to": "app-required",
+          "guard": "再確認結果が アプリ起動が必要",
+          "effect": "現在の環境から再計算する",
+          "evidence": [
+            {
+              "path": "apps/local-server/src/llm-readiness.cts",
+              "symbol": "checkLlmReadiness",
+              "role": "rule"
+            }
+          ]
+        },
+        {
+          "from": "update-required",
+          "on": "readiness-command",
+          "to": "install-required",
+          "guard": "再確認結果が CLI が必要",
+          "effect": "現在の環境から再計算する",
+          "evidence": [
+            {
+              "path": "apps/local-server/src/llm-readiness.cts",
+              "symbol": "checkLlmReadiness",
+              "role": "rule"
+            }
+          ]
+        },
+        {
+          "from": "update-required",
+          "on": "readiness-command",
+          "to": "login-required",
+          "guard": "再確認結果が ログインが必要",
+          "effect": "現在の環境から再計算する",
+          "evidence": [
+            {
+              "path": "apps/local-server/src/llm-readiness.cts",
+              "symbol": "checkLlmReadiness",
+              "role": "rule"
+            }
+          ]
+        },
+        {
+          "from": "update-required",
+          "on": "readiness-command",
+          "to": "update-required",
+          "guard": "再確認結果が CLI 更新が必要",
+          "effect": "現在の環境から再計算する",
+          "evidence": [
+            {
+              "path": "apps/local-server/src/llm-readiness.cts",
+              "symbol": "checkLlmReadiness",
+              "role": "rule"
+            }
+          ]
+        },
+        {
+          "from": "update-required",
+          "on": "readiness-command",
+          "to": "ready",
+          "guard": "再確認結果が 準備完了",
+          "effect": "現在の環境から再計算する",
+          "evidence": [
+            {
+              "path": "apps/local-server/src/llm-readiness.cts",
+              "symbol": "checkLlmReadiness",
+              "role": "rule"
+            }
+          ]
+        },
+        {
+          "from": "ready",
+          "on": "readiness-command",
+          "to": "app-required",
+          "guard": "再確認結果が アプリ起動が必要",
+          "effect": "現在の環境から再計算する",
+          "evidence": [
+            {
+              "path": "apps/local-server/src/llm-readiness.cts",
+              "symbol": "checkLlmReadiness",
+              "role": "rule"
+            }
+          ]
+        },
+        {
+          "from": "ready",
+          "on": "readiness-command",
+          "to": "install-required",
+          "guard": "再確認結果が CLI が必要",
+          "effect": "現在の環境から再計算する",
+          "evidence": [
+            {
+              "path": "apps/local-server/src/llm-readiness.cts",
+              "symbol": "checkLlmReadiness",
+              "role": "rule"
+            }
+          ]
+        },
+        {
+          "from": "ready",
+          "on": "readiness-command",
+          "to": "login-required",
+          "guard": "再確認結果が ログインが必要",
+          "effect": "現在の環境から再計算する",
+          "evidence": [
+            {
+              "path": "apps/local-server/src/llm-readiness.cts",
+              "symbol": "checkLlmReadiness",
+              "role": "rule"
+            }
+          ]
+        },
+        {
+          "from": "ready",
+          "on": "readiness-command",
+          "to": "update-required",
+          "guard": "再確認結果が CLI 更新が必要",
+          "effect": "現在の環境から再計算する",
+          "evidence": [
+            {
+              "path": "apps/local-server/src/llm-readiness.cts",
+              "symbol": "checkLlmReadiness",
+              "role": "rule"
+            }
+          ]
+        },
+        {
+          "from": "ready",
+          "on": "readiness-command",
+          "to": "ready",
+          "guard": "再確認結果が 準備完了",
+          "effect": "現在の環境から再計算する",
+          "evidence": [
+            {
+              "path": "apps/local-server/src/llm-readiness.cts",
+              "symbol": "checkLlmReadiness",
+              "role": "rule"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "update-life",
+      "name": "Mac 更新",
+      "domain": "update",
+      "summary": "観測できた処理を状態へ投影したもの。未定義セルは「update-life-matrix」の調査範囲として残す。",
+      "states": [
+        {
+          "id": "unchecked",
+          "name": "未確認",
+          "initial": true
+        },
+        {
+          "id": "unavailable",
+          "name": "利用不可"
+        },
+        {
+          "id": "checking",
+          "name": "確認中"
+        },
+        {
+          "id": "current",
+          "name": "最新版"
+        },
+        {
+          "id": "available",
+          "name": "更新あり"
+        },
+        {
+          "id": "downloading",
+          "name": "取得中"
+        },
+        {
+          "id": "downloaded",
+          "name": "取得済み"
+        },
+        {
+          "id": "deferred",
+          "name": "延期"
+        },
+        {
+          "id": "installing",
+          "name": "適用準備・適用中"
+        },
+        {
+          "id": "error",
+          "name": "エラー"
+        }
+      ],
+      "transitions": [
+        {
+          "from": "unchecked",
+          "on": "update-command",
+          "to": "checking",
+          "guard": "有効な updater、他の処理なし",
+          "effect": "更新確認",
+          "evidence": [
+            {
+              "path": "apps/desktop/terminal/updater.cts",
+              "symbol": "createNativeUpdater",
+              "role": "rule"
+            }
+          ]
+        },
+        {
+          "from": "current",
+          "on": "update-command",
+          "to": "checking",
+          "guard": "取得済みではない",
+          "effect": "再確認",
+          "evidence": [
+            {
+              "path": "apps/desktop/terminal/updater.cts",
+              "symbol": "createNativeUpdater",
+              "role": "rule"
+            }
+          ]
+        },
+        {
+          "from": "checking",
+          "on": "update-available-event",
+          "to": "available",
+          "guard": "現行より新しい安定版",
+          "effect": "候補版を保存",
+          "evidence": [
+            {
+              "path": "apps/desktop/terminal/updater.cts",
+              "symbol": "createNativeUpdater",
+              "role": "rule"
+            }
+          ]
+        },
+        {
+          "from": "available",
+          "on": "update-command",
+          "to": "downloading",
+          "guard": "版があり未取得",
+          "effect": "取得開始",
+          "evidence": [
+            {
+              "path": "apps/desktop/terminal/updater.cts",
+              "symbol": "createNativeUpdater",
+              "role": "rule"
+            }
+          ]
+        },
+        {
+          "from": "downloading",
+          "on": "update-downloaded-event",
+          "to": "downloaded",
+          "guard": "候補版と一致",
+          "effect": "取得済みを保持",
+          "evidence": [
+            {
+              "path": "apps/desktop/terminal/updater.cts",
+              "symbol": "createNativeUpdater",
+              "role": "rule"
+            }
+          ]
+        },
+        {
+          "from": "downloaded",
+          "on": "update-command",
+          "to": "installing",
+          "guard": "他の適用なし",
+          "effect": "サービス更新の許可を求める",
+          "evidence": [
+            {
+              "path": "apps/desktop/terminal/updater.cts",
+              "symbol": "createNativeUpdater",
+              "role": "rule"
+            }
+          ]
+        },
+        {
+          "from": "deferred",
+          "on": "update-command",
+          "to": "installing",
+          "guard": "取得済みを保持",
+          "effect": "再度許可を求める",
+          "evidence": [
+            {
+              "path": "apps/desktop/terminal/updater.cts",
+              "symbol": "createNativeUpdater",
+              "role": "rule"
+            }
+          ]
+        },
+        {
+          "from": "installing",
+          "on": "update-event",
+          "to": "deferred",
+          "guard": "prepare が ready ではない",
+          "effect": "ACTIVE_SESSIONS を表示",
+          "evidence": [
+            {
+              "path": "apps/desktop/terminal/updater.cts",
+              "symbol": "createNativeUpdater",
+              "role": "rule"
+            }
+          ]
+        },
+        {
+          "from": "installing",
+          "on": "update-error-event",
+          "to": "error",
+          "guard": "適用失敗",
+          "effect": "サービスの復帰を試みる",
+          "evidence": [
+            {
+              "path": "apps/desktop/terminal/updater.cts",
+              "symbol": "createNativeUpdater",
+              "role": "rule"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "bridge-life",
+      "name": "ブラウザーブリッジの復旧",
+      "domain": "connection",
+      "summary": "観測できた処理を状態へ投影したもの。未定義セルは「bridge-life-matrix」の調査範囲として残す。",
+      "states": [
+        {
+          "id": "stopped",
+          "name": "停止",
+          "initial": true
+        },
+        {
+          "id": "starting",
+          "name": "起動中"
+        },
+        {
+          "id": "ready",
+          "name": "準備完了"
+        },
+        {
+          "id": "backoff",
+          "name": "再試行待ち"
+        },
+        {
+          "id": "failed",
+          "name": "失敗"
+        }
+      ],
+      "transitions": [
+        {
+          "from": "stopped",
+          "on": "bridge-command",
+          "to": "starting",
+          "guard": "開始可能",
+          "effect": "新しい世代を作成",
+          "evidence": [
+            {
+              "path": "packages/slack-terminal-runtime/src/browser-supervisor.cts",
+              "symbol": "createBrowserSupervisor",
+              "role": "rule"
+            }
+          ]
+        },
+        {
+          "from": "starting",
+          "on": "bridge-event",
+          "to": "ready",
+          "guard": "接続準備成功",
+          "effect": "状態を通知",
+          "evidence": [
+            {
+              "path": "packages/slack-terminal-runtime/src/browser-supervisor.cts",
+              "symbol": "createBrowserSupervisor",
+              "role": "rule"
+            }
+          ]
+        },
+        {
+          "from": "starting",
+          "on": "bridge-failed-event",
+          "to": "failed",
+          "guard": "起動処理で例外",
+          "effect": "失敗を通知",
+          "evidence": [
+            {
+              "path": "packages/slack-terminal-runtime/src/browser-supervisor.cts",
+              "symbol": "createBrowserSupervisor",
+              "role": "rule"
+            }
+          ]
+        },
+        {
+          "from": "ready",
+          "on": "bridge-failed-event",
+          "to": "backoff",
+          "guard": "自動再試行枠が残る",
+          "effect": "1 / 2 / 4 秒の待機",
+          "evidence": [
+            {
+              "path": "packages/slack-terminal-runtime/src/browser-supervisor.cts",
+              "symbol": "createBrowserSupervisor",
+              "role": "rule"
+            }
+          ]
+        },
+        {
+          "from": "backoff",
+          "on": "bridge-command",
+          "to": "starting",
+          "guard": "停止中ではない",
+          "effect": "新しい起動を試みる",
+          "evidence": [
+            {
+              "path": "packages/slack-terminal-runtime/src/browser-supervisor.cts",
+              "symbol": "createBrowserSupervisor",
+              "role": "rule"
+            }
+          ]
+        },
+        {
+          "from": "backoff",
+          "on": "bridge-failed-event",
+          "to": "failed",
+          "guard": "再試行 3 回を消費",
+          "effect": "自動再試行を止める",
+          "evidence": [
+            {
+              "path": "packages/slack-terminal-runtime/src/browser-supervisor.cts",
+              "symbol": "createBrowserSupervisor",
+              "role": "rule"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "receipt-life",
+      "name": "拡張の送信結果受け渡し",
+      "domain": "update",
+      "summary": "観測できた処理を状態へ投影したもの。未定義セルは「receipt-life-matrix」の調査範囲として残す。",
+      "states": [
+        {
+          "id": "clear",
+          "name": "未解決記録なし",
+          "initial": true
+        },
+        {
+          "id": "pending",
+          "name": "結果受け渡し待ち"
+        }
+      ],
+      "transitions": [
+        {
+          "from": "clear",
+          "on": "send-command",
+          "to": "pending",
+          "guard": "送信ツールで永続化成功",
+          "effect": "実行前に ID を保存する",
+          "evidence": [
+            {
+              "path": "apps/browser-extension/terminal/update.ts",
+              "symbol": "createReceiptGuard",
+              "role": "rule"
+            }
+          ]
+        },
+        {
+          "from": "pending",
+          "on": "send-command",
+          "to": "pending",
+          "guard": "別の送信要求",
+          "effect": "未解決 ID を追加する",
+          "evidence": [
+            {
+              "path": "apps/browser-extension/terminal/update.ts",
+              "symbol": "createReceiptGuard",
+              "role": "rule"
+            }
+          ]
+        },
+        {
+          "from": "pending",
+          "on": "send-event",
+          "to": "clear",
+          "guard": "残る未解決 ID がこの要求だけ",
+          "effect": "ID を削除する",
+          "evidence": [
+            {
+              "path": "apps/browser-extension/terminal/update.ts",
+              "symbol": "createReceiptGuard",
+              "role": "rule"
+            }
+          ]
+        },
+        {
+          "from": "pending",
+          "on": "send-event",
+          "to": "pending",
+          "guard": "他の未解決 ID がある",
+          "effect": "該当 ID だけを削除する",
+          "evidence": [
+            {
+              "path": "apps/browser-extension/terminal/update.ts",
+              "symbol": "createReceiptGuard",
+              "role": "rule"
+            }
+          ]
+        },
+        {
+          "from": "pending",
+          "on": "send-lost-event",
+          "to": "pending",
+          "guard": "work が例外または中断",
+          "effect": "未解決 ID を保持する",
+          "evidence": [
+            {
+              "path": "apps/browser-extension/terminal/update.ts",
+              "symbol": "createReceiptGuard",
+              "role": "rule"
+            }
+          ]
+        },
+        {
+          "from": "pending",
+          "on": "acknowledge-command",
+          "to": "clear",
+          "guard": "オフスクリーン側で受付可能",
+          "effect": "履歴確認済みとして未解決 ID を消去する",
+          "evidence": [
+            {
+              "path": "apps/browser-extension/terminal/update.ts",
+              "symbol": "createReceiptGuard",
+              "role": "rule"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "admission-life",
+      "name": "共有サービスの更新排他",
+      "domain": "update",
+      "summary": "観測できた処理を状態へ投影したもの。未定義セルは「admission-life-matrix」の調査範囲として残す。",
+      "states": [
+        {
+          "id": "accepting",
+          "name": "通常受付",
+          "initial": true
+        },
+        {
+          "id": "fenced",
+          "name": "更新のため受付停止"
+        }
+      ],
+      "transitions": [
+        {
+          "from": "accepting",
+          "on": "update-command",
+          "to": "fenced",
+          "guard": "sessions・pendingCleanup・preparing がすべて空、終了中でない",
+          "effect": "updating を真にする",
+          "evidence": [
+            {
+              "path": "packages/slack-terminal-runtime/src/sessions.cts",
+              "symbol": "prepareUpdate",
+              "role": "rule"
+            }
+          ]
+        },
+        {
+          "from": "accepting",
+          "on": "update-command",
+          "to": "accepting",
+          "guard": "セッションまたは終了処理・準備作業が残る",
+          "effect": "BUSY を返して作業を維持する",
+          "evidence": [
+            {
+              "path": "packages/slack-terminal-runtime/src/sessions.cts",
+              "symbol": "prepareUpdate",
+              "role": "rule"
+            }
+          ]
+        },
+        {
+          "from": "accepting",
+          "on": "start-command",
+          "to": "accepting",
+          "guard": "終了中でも更新中でもない",
+          "effect": "preparing を増やし解放関数を返す",
+          "evidence": [
+            {
+              "path": "packages/slack-terminal-runtime/src/sessions.cts",
+              "symbol": "prepareUpdate",
+              "role": "rule"
+            }
+          ]
+        },
+        {
+          "from": "fenced",
+          "on": "update-command",
+          "to": "fenced",
+          "guard": "セッション等がない",
+          "effect": "ready を返す",
+          "evidence": [
+            {
+              "path": "packages/slack-terminal-runtime/src/sessions.cts",
+              "symbol": "prepareUpdate",
+              "role": "rule"
+            }
+          ]
+        }
+      ],
+      "rejections": [
+        {
+          "state": "fenced",
+          "on": "start-command",
+          "kind": "invalid",
+          "reason": "UPDATE_PENDING。通常受付への復帰はサービス管理側の再起動で行う。"
+        }
+      ]
+    },
+    {
+      "id": "pending-send-life",
+      "name": "送信待ち",
+      "domain": "send",
+      "summary": "LLM の送信依頼から、利用者の確定・取り消しまで。送る処理と結果の記録は送信台帳に任せる。本文の修正はアプリ内だけで行い、確定時の本文として渡す。",
+      "states": [
+        {
+          "id": "waiting",
+          "name": "送信待ち",
+          "initial": true
+        },
+        {
+          "id": "sending",
+          "name": "送信中"
+        },
+        {
+          "id": "done",
+          "name": "送信済み・結果記録済み",
+          "final": true
+        },
+        {
+          "id": "cancelled",
+          "name": "取り消し済み",
+          "final": true
+        },
+        {
+          "id": "replaced",
+          "name": "新しい依頼で置き換え",
+          "final": true
+        },
+        {
+          "id": "discarded",
+          "name": "セッション終了で破棄",
+          "final": true
+        }
+      ],
+      "transitions": [
+        {
+          "from": "waiting",
+          "on": "send-command",
+          "to": "sending",
+          "guard": "セッションが実行中（でなければ SESSION_ENDED）・本文が上限内",
+          "effect": "直した本文で送信処理を 1 回だけ呼ぶ（operationId = sendId）"
+        },
+        {
+          "from": "waiting",
+          "on": "cancel-command",
+          "to": "cancelled"
+        },
+        {
+          "from": "waiting",
+          "on": "pending-command",
+          "to": "replaced"
+        },
+        {
+          "from": "waiting",
+          "on": "exit-event",
+          "to": "discarded"
+        },
+        {
+          "from": "waiting",
+          "on": "stop-event",
+          "to": "discarded"
+        },
+        {
+          "from": "sending",
+          "on": "send-event",
+          "to": "done",
+          "effect": "結果をアプリに表示する（X は「投稿画面を開きました」）"
+        }
+      ],
+      "rejections": [
+        {
+          "state": "waiting",
+          "on": "send-event",
+          "kind": "ignored",
+          "reason": "まだ送っていない"
+        },
+        {
+          "state": "sending",
+          "on": "send-command",
+          "kind": "ignored",
+          "reason": "二度押しで二重送信しない（ALREADY_SENDING）"
+        },
+        {
+          "state": "sending",
+          "on": "cancel-command",
+          "kind": "invalid",
+          "reason": "送信を始めた後は取り消せない"
+        },
+        {
+          "state": "sending",
+          "on": "pending-command",
+          "kind": "ignored",
+          "reason": "LLM に ALREADY_SENDING を返す"
+        },
+        {
+          "state": "sending",
+          "on": "exit-event",
+          "kind": "ignored",
+          "reason": "始めた送信は台帳が最後まで記録する"
+        },
+        {
+          "state": "sending",
+          "on": "stop-event",
+          "kind": "ignored",
+          "reason": "始めた送信は台帳が最後まで記録する"
+        },
+        {
+          "state": "done",
+          "on": "send-command",
+          "kind": "ignored",
+          "reason": "終わった送信待ち"
+        },
+        {
+          "state": "done",
+          "on": "cancel-command",
+          "kind": "ignored",
+          "reason": "終わった送信待ち"
+        },
+        {
+          "state": "done",
+          "on": "pending-command",
+          "kind": "ignored",
+          "reason": "終わった送信待ち"
+        },
+        {
+          "state": "done",
+          "on": "exit-event",
+          "kind": "ignored",
+          "reason": "終わった送信待ち"
+        },
+        {
+          "state": "done",
+          "on": "stop-event",
+          "kind": "ignored",
+          "reason": "終わった送信待ち"
+        },
+        {
+          "state": "done",
+          "on": "send-event",
+          "kind": "ignored",
+          "reason": "終わった送信待ち"
+        },
+        {
+          "state": "cancelled",
+          "on": "send-command",
+          "kind": "ignored",
+          "reason": "終わった送信待ち"
+        },
+        {
+          "state": "cancelled",
+          "on": "cancel-command",
+          "kind": "ignored",
+          "reason": "終わった送信待ち"
+        },
+        {
+          "state": "cancelled",
+          "on": "pending-command",
+          "kind": "ignored",
+          "reason": "終わった送信待ち"
+        },
+        {
+          "state": "cancelled",
+          "on": "exit-event",
+          "kind": "ignored",
+          "reason": "終わった送信待ち"
+        },
+        {
+          "state": "cancelled",
+          "on": "stop-event",
+          "kind": "ignored",
+          "reason": "終わった送信待ち"
+        },
+        {
+          "state": "cancelled",
+          "on": "send-event",
+          "kind": "ignored",
+          "reason": "終わった送信待ち"
+        },
+        {
+          "state": "replaced",
+          "on": "send-command",
+          "kind": "ignored",
+          "reason": "終わった送信待ち"
+        },
+        {
+          "state": "replaced",
+          "on": "cancel-command",
+          "kind": "ignored",
+          "reason": "終わった送信待ち"
+        },
+        {
+          "state": "replaced",
+          "on": "pending-command",
+          "kind": "ignored",
+          "reason": "終わった送信待ち"
+        },
+        {
+          "state": "replaced",
+          "on": "exit-event",
+          "kind": "ignored",
+          "reason": "終わった送信待ち"
+        },
+        {
+          "state": "replaced",
+          "on": "stop-event",
+          "kind": "ignored",
+          "reason": "終わった送信待ち"
+        },
+        {
+          "state": "replaced",
+          "on": "send-event",
+          "kind": "ignored",
+          "reason": "終わった送信待ち"
+        },
+        {
+          "state": "discarded",
+          "on": "send-command",
+          "kind": "ignored",
+          "reason": "終わった送信待ち"
+        },
+        {
+          "state": "discarded",
+          "on": "cancel-command",
+          "kind": "ignored",
+          "reason": "終わった送信待ち"
+        },
+        {
+          "state": "discarded",
+          "on": "pending-command",
+          "kind": "ignored",
+          "reason": "終わった送信待ち"
+        },
+        {
+          "state": "discarded",
+          "on": "exit-event",
+          "kind": "ignored",
+          "reason": "終わった送信待ち"
+        },
+        {
+          "state": "discarded",
+          "on": "stop-event",
+          "kind": "ignored",
+          "reason": "終わった送信待ち"
+        },
+        {
+          "state": "discarded",
+          "on": "send-event",
+          "kind": "ignored",
+          "reason": "終わった送信待ち"
+        }
+      ]
+    }
+  ]
+}

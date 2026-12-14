@@ -1,0 +1,5 @@
+# Browser package build and tests
+
+Retained OpenTabs-derived build configuration for the reusable browser packages: `packages/browser-shared`, `packages/plugin-sdk` and `tooling/plugin-tools`. It owns their shared `tsconfig.base.json` (also an `extends` dependency of other retained packages), the project-reference build (`pnpm --filter @dwarf/browser-build type-check`), Biome configuration and the Vitest runner behind `pnpm test:browser-packages`.
+
+The generic OpenTabs platform (MCP server, generic Chrome extension, browser CLI, create-plugin) was retired. Noscratch does not depend on `@opentabs-dev/*` packages; its provider adapters are built by `packages/slack-terminal-providers`, and the plugin-tools page-namespace rewrite gives product adapters their own MAIN-world registry. Do not install into `~/.opentabs` or an ordinary Chrome profile, and do not publish these packages. [MIT license](LICENSE) and original attribution are retained; package-level guidance is in each package's `CLAUDE.md`.

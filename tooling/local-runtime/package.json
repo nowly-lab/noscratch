@@ -1,0 +1,15 @@
+{
+  "name": "@slack-terminal/local-runtime-artifact",
+  "version": "0.4.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "pnpm --dir ../../packages/slack-terminal-runtime build && pnpm --dir ../../apps/local-server build && node ../typescript/emit.mts tsconfig.json && node build.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.tooling.json",
+    "test": "pnpm --dir ../../packages/slack-terminal-runtime build && pnpm --dir ../../apps/local-server build && node ../typescript/emit.mts tsconfig.json && node --test tests/*.test.mts"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.2",
+    "typescript": "6.0.3"
+  }
+}

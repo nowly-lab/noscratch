@@ -1,0 +1,48 @@
+.privacy-page {
+  max-width: 808px;
+  margin: 0 auto;
+  padding: 88px 24px 100px;
+  overflow-wrap: anywhere;
+}
+.privacy-page .privacy-eyebrow {
+  color: var(--orange);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+}
+.privacy-page h1 {
+  font-size: clamp(28px, 5vw, 44px);
+  line-height: 1.45;
+  letter-spacing: -0.03em;
+  margin: 16px 0;
+}
+.privacy-page .privacy-date {
+  color: var(--muted);
+  font-size: 13px;
+  margin-bottom: 40px;
+}
+.privacy-page section {
+  margin-top: 40px;
+}
+.privacy-page h2 {
+  font-size: 21px;
+  line-height: 1.65;
+  margin: 0 0 16px;
+}
+.privacy-page p {
+  font-size: 15px;
+  line-height: 2;
+  margin: 0 0 16px;
+}
+.privacy-page a {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+@media (max-width: 600px) {
+  .privacy-page {
+    padding: 48px 20px 64px;
+  }
+  .privacy-page h2 {
+    font-size: 19px;
+  }
+}

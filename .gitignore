@@ -1,0 +1,73 @@
+# React Native / Expo artifacts (should not exist in Swift projects)
+node_modules/
+.expo/
+.bundle/
+android/
+babel.config.js
+metro.config.js
+/app/package.json
+package-lock.json
+/app/tsconfig.json
+app.json
+
+# Xcode
+build/
+DerivedData/
+*.xcuserstate
+*.xcuserdatad/
+xcuserdata/
+
+# Swift Package Manager
+.build/
+.swiftpm/
+Package.resolved
+
+# macOS
+.DS_Store
+*.swp
+*~
+
+# Rork
+.rork/
+rork-eslint.config.js
+
+.rork
+.env
+.env.*
+!.env.example
+/core/
+node_modules
+.expo
+.dmmf-automation/
+.vercel
+
+# Local CodeGraph index and benchmark scratch data
+.codegraph/
+.codegraph-benchmark/
+
+# Worktree-private state, receipts and local evidence
+/.dwarf/
+__pycache__/
+*.pyc
+
+# Monorepo generated outputs
+**/dist/
+**/*.tsbuildinfo
+apps/browser-extension/icons/*.png
+apps/browser-extension/.extension-hash
+
+# Generated extension icon assets
+/apps/browser-extension/icons/
+
+# JavaScript emitted in place from checked TypeScript (x.cts -> x.cjs, x.mts -> x.mjs)
+/packages/slack-terminal-runtime/src/**/*.cjs
+/packages/slack-terminal-runtime/src/**/*.mjs
+/packages/slack-terminal-runtime/tests/**/*.cjs
+/apps/local-server/src/**/*.cjs
+/apps/local-server/tests/**/*.cjs
+/apps/desktop/*.cjs
+/apps/desktop/terminal/**/*.cjs
+/apps/desktop/tests/**/*.cjs
+/tooling/local-runtime/**/*.cjs
+/apps/browser-extension/terminal/content-scripts.cjs
+/tooling/local-runtime/*.mjs

@@ -1,0 +1,152 @@
+// Sends the LLM asked for, held until the user presses 送信 in the Mac app.
+// One per session: a new request replaces a waiting one; a send under way is
+// finished and recorded by the operation ledger, never replaced or dropped.
+// Files ride along only on services that can send them (Slack for now); their bytes
+// are read when 送信 is pressed and only if they still match what the user saw.
+import { sendLimit, type DispatchCall, type DispatchResult } from './provider-dispatch.cjs';
+import { ATTACHMENT_MAX_BYTES, ATTACHMENT_MAX_FILES, attachmentsSupported, type Attachments, type PendingAttachment } from './attachments.cjs';
+import type { AttachmentView, ManagementEvent, PendingSend } from './types.cjs';
+export type PendingSendsOptions = {
+  dispatch(call: DispatchCall): Promise<DispatchResult>;
+  emit(event: ManagementEvent): void;
+  now: () => number;
+  newId: () => string;
+  attachments: Attachments;
+};
+export type AttachResult = { ok: true } | { ok: false; code: string };
+export type PendingSends = {
+  // null while this session's previous send is still under way.
+  offer(call: DispatchCall, provider: PendingSend['provider'], attachments?: PendingAttachment[]): PendingSend | null;
+  attach(sessionId: string, sendId: string, paths: string[]): Promise<AttachResult>;
+  detach(sessionId: string, sendId: string, attachmentId: string): AttachResult;
+  confirm(sessionId: string, sendId: string, text: string, attachmentIds?: string[]): Promise<DispatchResult>;
+  cancel(sessionId: string, sendId: string): boolean;
+  discard(sessionId: string): void;
+  list(): PendingSend[];
+};
+// The tool that sends files, per service (see attachmentsSupported).
+const fileTools: Partial<Record<PendingSend['provider'], string>> = { slack: 'slack__send_files' };
+// attempt counts sends of this entry that definitely went nowhere; each new try needs its own ledger operation.
+type Entry = { send: PendingSend; call: DispatchCall; files: PendingAttachment[]; attempt: number };
+// File sends that certainly left nothing on the other side: the panel stays so the person can try again.
+const notSent = new Set(['EXTENSION_UPDATE_REQUIRED', 'UPLOAD_FAILED', 'NOT_READY', 'TARGET_MISMATCH', 'PERMISSION_DENIED', 'PERMISSION_OFF', 'APPROVAL_EXPIRED']);
+const operationFor = (entry: Entry) => (entry.attempt ? `${entry.send.sendId}-r${entry.attempt}` : entry.send.sendId);
+const show = ({ sha256: _digest, ...visible }: PendingAttachment): AttachmentView => visible;
+const failure = (code: string): { ok: false; code: string } => ({ ok: false, code });
+const refusal = (error: unknown): string => `ATTACHMENT_${error instanceof Error ? error.message : 'NOT_FOUND'}`;
+export function createPendingSends({ dispatch, emit, now, newId, attachments }: PendingSendsOptions): PendingSends {
+  const entries = new Map<string, Entry>();
+  const publish = (sessionId: string, send: PendingSend | null) => emit({ type: 'pending-send', sessionId, send });
+  const drop = (sessionId: string) => {
+    entries.delete(sessionId);
+    publish(sessionId, null);
+  };
+  const store = (entry: Entry, files: PendingAttachment[]) => {
+    const next: Entry = { ...entry, files, send: { ...entry.send, attachments: files.map(show) } };
+    entries.set(entry.send.sessionId, next);
+    publish(entry.send.sessionId, next.send);
+  };
+  const waiting = (sessionId: string, sendId: string): Entry | { ok: false; code: string } => {
+    const entry = entries.get(sessionId);
+    if (!entry || entry.send.sendId !== sendId) return failure('NOT_FOUND');
+    if (entry.send.state === 'sending') return failure('ALREADY_SENDING');
+    return entry;
+  };
+  return {
+    offer(call, provider, files = []) {
+      const sessionId = call.binding.sessionId;
+      if (entries.get(sessionId)?.send.state === 'sending') return null;
+      const text = typeof call.arguments.text === 'string' ? call.arguments.text : '';
+      const supported = attachmentsSupported(provider);
+      const kept = supported ? files : [];
+      const send: PendingSend = {
+        sendId: newId(), sessionId, provider, toolName: call.toolName, text, maxLength: sendLimit(provider), state: 'waiting', createdAt: now(),
+        attachments: kept.map(show), maxAttachments: supported ? ATTACHMENT_MAX_FILES : 0, maxAttachmentBytes: supported ? ATTACHMENT_MAX_BYTES : 0,
+      };
+      entries.set(sessionId, { send, call, files: kept, attempt: 0 });
+      publish(sessionId, send);
+      return send;
+    },
+    async attach(sessionId, sendId, paths) {
+      const before = waiting(sessionId, sendId);
+      if (!('send' in before)) return before;
+      if (!attachmentsSupported(before.send.provider)) return failure('ATTACHMENT_UNSUPPORTED');
+      const added: PendingAttachment[] = [];
+      for (const file of new Set(paths)) {
+        try { added.push(await attachments.inspect(file, 'user', null)); }
+        catch (error) { return failure(refusal(error)); }
+      }
+      // The send may have been replaced, cancelled or started while the files were read.
+      const entry = waiting(sessionId, sendId);
+      if (!('send' in entry)) return entry;
+      // Paths are resolved, so a file reached twice (directly and through a link) is added once.
+      const known = new Set(entry.files.map(file => file.path));
+      const files = [...entry.files];
+      for (const file of added) if (!known.has(file.path)) { known.add(file.path); files.push(file); }
+      const over = attachments.checkLimits(files);
+      if (over) return failure(`ATTACHMENT_${over}`);
+      store(entry, files);
+      return { ok: true };
+    },
+    detach(sessionId, sendId, attachmentId) {
+      const entry = waiting(sessionId, sendId);
+      if (!('send' in entry)) return entry;
+      if (!entry.files.some(file => file.attachmentId === attachmentId)) return failure('NOT_FOUND');
+      store(entry, entry.files.filter(file => file.attachmentId !== attachmentId));
+      return { ok: true };
+    },
+    async confirm(sessionId, sendId, text, attachmentIds = []) {
+      const entry = waiting(sessionId, sendId);
+      if (!('send' in entry)) return entry;
+      if (attachmentIds.join('\n') !== entry.files.map(file => file.attachmentId).join('\n')) return failure('ATTACHMENTS_CHANGED');
+      if (!text.trim() && !entry.files.length) return failure('TEXT_EMPTY');
+      if (text.length > entry.send.maxLength) return failure('TEXT_TOO_LONG');
+      const sending: Entry = { ...entry, send: { ...entry.send, text, state: 'sending' } };
+      entries.set(sessionId, sending);
+      publish(sessionId, sending.send);
+      let call: DispatchCall = { ...entry.call, operationId: operationFor(entry), arguments: { ...entry.call.arguments, text } };
+      if (entry.files.length) {
+        let data: string[];
+        try { data = (await Promise.all(entry.files.map(file => attachments.readVerified(file)))).map(bytes => bytes.toString('base64')); }
+        catch {
+          // Nothing left the Mac: the panel stays up so the user can remove or re-add the file.
+          if (entries.get(sessionId) === sending) {
+            entries.set(sessionId, entry);
+            publish(sessionId, entry.send);
+          }
+          return failure('ATTACHMENT_CHANGED');
+        }
+        call = {
+          ...entry.call, operationId: operationFor(entry), toolName: fileTools[entry.send.provider] ?? entry.call.toolName,
+          arguments: { text, files: entry.files.map(({ name, size, sha256 }) => ({ name, size, sha256 })) },
+          payload: { data },
+        };
+      }
+      let result: DispatchResult;
+      // operationId = sendId lets the ledger recognise a retried confirmation.
+      try { result = await dispatch(call); }
+      catch { result = { ok: false, code: 'OUTCOME_UNKNOWN' }; }
+      const code = result.ok ? null : typeof result.code === 'string' ? result.code : 'OUTCOME_UNKNOWN';
+      if (entries.get(sessionId) === sending) {
+        if (code && entry.files.length && notSent.has(code)) {
+          // Keep the edited text and the files; the next try is a new ledger operation.
+          const again: Entry = { ...entry, attempt: entry.attempt + 1, send: { ...entry.send, text } };
+          entries.set(sessionId, again);
+          publish(sessionId, again.send);
+        } else drop(sessionId);
+      }
+      emit({ type: 'send-result', sessionId, sendId, ok: result.ok, code });
+      return result;
+    },
+    cancel(sessionId, sendId) {
+      const entry = entries.get(sessionId);
+      if (!entry || entry.send.sendId !== sendId || entry.send.state === 'sending') return false;
+      drop(sessionId);
+      return true;
+    },
+    discard(sessionId) {
+      if (entries.get(sessionId)?.send.state === 'waiting') drop(sessionId);
+    },
+    list: () => [...entries.values()].map(entry => entry.send),
+  };
+}

@@ -1,0 +1,42 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ES2022",
+    "moduleResolution": "bundler",
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "noFallthroughCasesInSwitch": true,
+    "noImplicitReturns": true,
+    "noImplicitOverride": true,
+    "forceConsistentCasingInFileNames": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true
+  },
+  "references": [
+    {
+      "path": "../../packages/browser-shared"
+    },
+    {
+      "path": "../../packages/browser-shared/tsconfig.test.json"
+    },
+    {
+      "path": "../../packages/plugin-sdk"
+    },
+    {
+      "path": "../../packages/plugin-sdk/tsconfig.test.json"
+    },
+    {
+      "path": "../../packages/plugin-sdk/tsconfig.scripts.json"
+    },
+    {
+      "path": "../../tooling/plugin-tools"
+    },
+    {
+      "path": "../../tooling/plugin-tools/tsconfig.test.json"
+    },
+    {
+      "path": "tsconfig.configs.json"
+    }
+  ],
+  "files": []
+}

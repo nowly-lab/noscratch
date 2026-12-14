@@ -1,0 +1,24 @@
+{
+  "name": "@slack-terminal/local-server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "commonjs",
+  "engines": {
+    "node": ">=24.20.0"
+  },
+  "bin": {
+    "slack-terminal": "src/cli.cjs"
+  },
+  "scripts": {
+    "build": "node ../../tooling/typescript/emit.mts tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "node ../../tooling/typescript/emit.mts tsconfig.json && node --test tests/*.test.cjs"
+  },
+  "dependencies": {
+    "@slack-terminal/runtime": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.2",
+    "typescript": "6.0.3"
+  }
+}

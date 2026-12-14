@@ -1,0 +1,17 @@
+{
+  "name": "opentabs-plugin-teams",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "dist/index.js",
+  "dependencies": {
+    "zod": "4.6.7"
+  },
+  "opentabs": {
+    "displayName": "Teams",
+    "description": "Account-bound reads and sends for personal Microsoft Teams chat replies",
+    "urlPatterns": [
+      "https://teams.live.com/*"
+    ]
+  }
+}

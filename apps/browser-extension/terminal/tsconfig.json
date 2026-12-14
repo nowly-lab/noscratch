@@ -1,0 +1,38 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "strict": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "lib": [
+      "ES2022",
+      "DOM",
+      "DOM.Iterable"
+    ],
+    "types": [
+      "chrome"
+    ]
+  },
+  "include": [
+    "worker.ts",
+    "onboarding.ts",
+    "popup.ts",
+    "catalog.ts",
+    "offscreen.ts",
+    "execute.ts",
+    "bridge.ts",
+    "inline-panel-registry.ts",
+    "terminal-connection.ts",
+    "content-script-globals.ts",
+    "slack-context.ts",
+    "chatwork-context.ts",
+    "gmail-context.ts",
+    "x-context.ts",
+    "teams-context.ts",
+    "reply-preparation.ts",
+    "inline-panels.ts",
+    "content.ts"
+  ]
+}

@@ -1,0 +1,9 @@
+# Project-scoped CodeGraph; install dependencies with pnpm install first.
+[mcp_servers.codegraph]
+command = "pnpm"
+args = ["exec", "codegraph", "serve", "--mcp"]
+startup_timeout_sec = 30
+
+[mcp_servers.codegraph.env]
+CODEGRAPH_TELEMETRY = "0"
+DO_NOT_TRACK = "1"

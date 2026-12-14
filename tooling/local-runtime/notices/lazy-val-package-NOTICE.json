@@ -1,0 +1,8 @@
+{
+  "package": "lazy-val",
+  "version": "1.0.5",
+  "author": "Vladimir Krivosheev",
+  "license": "MIT",
+  "repository": "develar/lazy-val",
+  "notice": "Upstream npm package declares MIT in package.json and ships no standalone license text. This notice preserves the supplied attribution and license declaration."
+}

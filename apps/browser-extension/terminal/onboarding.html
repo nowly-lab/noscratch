@@ -1,0 +1,9 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Noscratch — はじめの設定</title><link rel="stylesheet" href="popup.css"><link rel="stylesheet" href="onboarding.css"></head>
+<body class="onboarding-page"><main class="onboarding-shell">
+<header class="onboarding-heading"><span class="app-symbol" aria-hidden="true">›_</span><div><p class="eyebrow">WELCOME TO NOSCRATCH</p><h1>会話のそばに、<br>あなたのLLMを。</h1><p>はじめに、いつもの作業環境をつなぎましょう。</p></div></header>
+<section class="connection-card" aria-labelledby="mac-title"><span class="step-label">まずはMacと接続</span><h2 id="mac-title">Noscratchアプリを起動してください</h2><p>Macの「アプリケーション」からNoscratchを開きます。ウインドウを閉じても、メニューバーに常駐していれば利用できます。</p><p id="setup-state" role="status">接続を確認しています…</p><div class="onboarding-actions"><button id="setup-recheck" type="button">接続を再確認</button><a href="https://noscratch.nowly.co.jp/" target="_blank" rel="noopener noreferrer">Macアプリをダウンロード ↗</a></div></section>
+<section id="setup-form" hidden><div id="reply-onboarding"></div></section>
+<section id="setup-done" class="done-card" hidden><h2>準備ができました。</h2><p>元の会話に戻り、「自分のLLMで安全に送信」を押してください。</p><p>ここではLLMの起動やメッセージ送信は行いません。</p></section>
+<aside class="onboarding-help"><h2>自分のアカウントで、そのまま。</h2><p>Claude CodeまたはCodexのCLIをMacにインストールし、ログインして使います。選んだLLMへ会話の文脈や作業データが渡る場合があります。</p><div><a href="https://code.claude.com/docs/en/setup" target="_blank" rel="noopener noreferrer">Claude Codeの導入手順 ↗</a><a href="https://developers.openai.com/codex/cli/" target="_blank" rel="noopener noreferrer">Codexの導入手順 ↗</a></div><p>初回起動では、CLI側でフォルダーの信頼確認が表示されることがあります。表示内容を確認して、信頼できる作業場所だけを許可してください。</p><p>送信ツールの初期値はAutoです。実行ごとに確認する場合は、拡張のサイドパネルでAskを選べます。</p></aside>
+<footer>設定はサイトごとに保存されます。途中で閉じても、次の操作で続きから。</footer></main><script type="module" src="onboarding.js"></script></body></html>

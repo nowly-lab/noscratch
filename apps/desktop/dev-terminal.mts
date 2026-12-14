@@ -1,0 +1,292 @@
+// Noscratch development mode for a checkout (`pnpm dev` at the repository root). It never uses the
+// installed app, its stable profile or a LaunchAgent: the local service runs in the foreground from
+// this checkout (`local-server serve`) and Electron runs from .dwarf/terminal/dev-build, both with
+// the checkout profile .dwarf/terminal/profile (SLACK_TERMINAL_INSTALLED is never set).
+//
+// Offline: every child gets NOSCRATCH_OFFLINE=1 and never NOSCRATCH_POSTHOG_TOKEN, so error
+// reporting (PostHog), the update feed and the store link are off and Electron's Chromium resolves
+// no host but loopback. `pnpm dev:check-offline` proves it under a network-deny sandbox.
+//
+// - runtime and desktop main/preload/terminal `.cts` sources: tsc --watch emits in place; each
+//   successful compile reassembles dev-build and restarts only this loop's Electron child.
+// - renderer TSX/CSS: Vite dev server on 127.0.0.1 with React fast refresh (HMR).
+// - extension sources: rebuilds .dwarf/terminal/extension; reload the unpacked extension in the
+//   development Chrome profile yourself (it still talks to the installed app's service).
+// The service is started once and keeps its sessions across Electron restarts; restart the loop
+// (Ctrl-C, then `pnpm dev`) to run runtime or local-server changes in the service.
+//
+// `--no-electron` runs the service, the compilers, Vite and the extension rebuild without Electron.
+import { spawn, type ChildProcess } from 'node:child_process';
+import { once } from 'node:events';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import { createInterface } from 'node:readline';
+import react from '@vitejs/plugin-react';
+import { createServer, transformWithOxc, type Plugin, type ViteDevServer } from 'vite';
+import { readProductVersion } from './product-metadata.mts';
+
+const source = import.meta.dirname;
+const root = path.resolve(source, '../..');
+const extensionSource = path.join(root, 'apps/browser-extension/terminal');
+const output = path.join(root, '.dwarf/terminal/dev-build');
+const profile = path.join(root, '.dwarf/terminal/profile');
+const serviceCli = path.join(root, 'apps/local-server/src/cli.cjs');
+const withElectron = !process.argv.includes('--no-electron');
+// `pnpm dev:check-offline` only: Electron records Chromium's network log there and, because that
+// check runs everything inside a network-deny `sandbox-exec` that Chromium's own sandbox cannot
+// nest in, starts without Chromium's process sandbox.
+const checkDirectory = process.env.NOSCRATCH_OFFLINE_PROBE_LOG ? process.argv.find((arg) => arg.startsWith('--check-offline='))?.slice('--check-offline='.length) : undefined;
+let electronStarts = 0;
+const electronArgs = (): string[] => (checkDirectory ? ['--no-sandbox', `--log-net-log=${path.join(checkDirectory, `netlog-${String(++electronStarts)}.json`)}`, '--net-log-capture-mode=Everything'] : []);
+const require = createRequire(import.meta.url);
+const compilers = [
+  { name: 'runtime', tsc: path.join(root, 'packages/slack-terminal-runtime/node_modules/typescript/bin/tsc'), project: path.join(root, 'packages/slack-terminal-runtime/tsconfig.json') },
+  { name: 'desktop', tsc: path.join(source, 'node_modules/typescript/bin/tsc'), project: path.join(source, 'tsconfig.node.json') },
+] as const;
+const mainFiles = ['main.cjs', 'preload.cjs'] as const;
+const terminalFiles = ['desktop.cjs', 'startup.cjs', 'service-client.cjs', 'updater.cjs', 'bootstrap.cjs', 'native-updates.cjs', 'native-host.cjs', 'reveal.cjs', 'tray-activity.cjs', 'window-state.cjs', 'ORCA-LICENSE.txt'] as const;
+
+const log = (message: string): void => void process.stdout.write(`[dev-terminal] ${message}\n`);
+// The environment of every child: offline, and no PostHog token whatever the developer's shell has.
+function offlineEnv(base: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...base, NOSCRATCH_OFFLINE: '1' };
+  delete env.NOSCRATCH_POSTHOG_TOKEN;
+  return env;
+}
+const childEnv = offlineEnv(process.env);
+const children = new Set<ChildProcess>();
+const watchers: fs.FSWatcher[] = [];
+let server: ViteDevServer | undefined;
+let electron: ChildProcess | undefined;
+let stopping = false;
+let restartTimer: NodeJS.Timeout | undefined;
+let extensionTimer: NodeJS.Timeout | undefined;
+let extensionBuild: Promise<void> = Promise.resolve();
+const compiled = new Map<string, boolean>();
+
+// The renderer imports desktop and runtime helpers as `.cjs` (tsc's CommonJS output, which the
+// production Vite build bundles). The dev server cannot serve CommonJS to the browser, so for any
+// checkout `.cjs` with a `.cts` source beside it, it serves that source as an ES module instead.
+const rendererCommonJsSources: Plugin = {
+  name: 'noscratch-renderer-cts',
+  enforce: 'pre',
+  async resolveId(id, importer) {
+    if (!importer || (!id.endsWith('.cjs') && !id.startsWith('@slack-terminal/'))) return null;
+    const resolved = await this.resolve(id, importer, { skipSelf: true });
+    const file = resolved?.id.split('?')[0];
+    if (!file?.endsWith('.cjs')) return null;
+    const real = fs.realpathSync(file);
+    const cts = real.replace(/\.cjs$/, '.cts');
+    return real.startsWith(root + path.sep) && !real.includes(`${path.sep}node_modules${path.sep}`) && fs.existsSync(cts) ? cts : null;
+  },
+  async transform(code, id) {
+    if (!id.endsWith('.cts')) return null;
+    const result = await transformWithOxc(code, id, { lang: 'ts' });
+    return { code: result.code, map: result.map };
+  },
+};
+
+function electronBinary(): string {
+  const binary: unknown = require('electron');
+  if (typeof binary !== 'string') throw new Error('Electron binary path unavailable');
+  return binary;
+}
+
+async function stopChild(child: ChildProcess | undefined): Promise<void> {
+  if (!child?.pid || child.exitCode !== null || child.signalCode !== null) return;
+  const exited = once(child, 'exit');
+  child.kill('SIGTERM');
+  const force = setTimeout(() => child.kill('SIGKILL'), 5000);
+  try {
+    await exited;
+  } finally {
+    clearTimeout(force);
+  }
+}
+
+function owned(command: string, args: readonly string[], options: { stdout?: (line: string) => void } = {}): ChildProcess {
+  const child = spawn(command, args, { cwd: root, env: childEnv, stdio: ['ignore', 'pipe', 'inherit'] });
+  children.add(child);
+  child.on('exit', () => children.delete(child));
+  if (child.stdout) createInterface({ input: child.stdout }).on('line', (line) => (options.stdout ? options.stdout(line) : process.stdout.write(`${line}\n`)));
+  return child;
+}
+
+async function run(command: string, args: readonly string[]): Promise<void> {
+  const child = owned(command, args);
+  const [code] = await once(child, 'exit');
+  if (code !== 0) throw new Error(`${path.basename(args[0] ?? command)} exited with ${String(code)}`);
+}
+
+async function assemble(): Promise<void> {
+  fs.mkdirSync(path.join(output, 'terminal'), { recursive: true, mode: 0o700 });
+  for (const name of mainFiles) fs.copyFileSync(path.join(source, name), path.join(output, name));
+  for (const name of terminalFiles) fs.copyFileSync(path.join(source, 'terminal', name), path.join(output, 'terminal', name));
+  const product = await readProductVersion();
+  fs.writeFileSync(path.join(output, 'release-config.json'), JSON.stringify({ version: 1, mode: 'development', appVersion: product.version, feedUrl: null, storeUrl: null }));
+  const modules = path.join(output, 'node_modules');
+  if (!fs.existsSync(modules)) fs.symlinkSync(path.join(source, 'node_modules'), modules, 'dir');
+  else if (fs.realpathSync(modules) !== fs.realpathSync(path.join(source, 'node_modules'))) throw new Error('Foreign runtime modules');
+}
+
+function startElectron(origin: string): void {
+  const child = spawn(electronBinary(), [path.join(output, 'main.cjs'), ...electronArgs()], {
+    cwd: root,
+    env: { ...childEnv, SLACK_TERMINAL_ROOT: root, NOSCRATCH_DEV_RENDERER_URL: `${origin}/`, SLACK_TERMINAL_INSTALLED: '' },
+    stdio: ['ignore', 'pipe', 'inherit'],
+  });
+  electron = child;
+  children.add(child);
+  child.on('exit', (code, signal) => {
+    children.delete(child);
+    if (electron === child && !stopping) log(`Electron exited (${signal ?? String(code)}); edit a source to restart or press Ctrl-C`);
+  });
+  if (child.stdout) createInterface({ input: child.stdout }).on('line', (line) => log(`electron: ${line}`));
+  log(`Electron started (pid ${String(child.pid)}) with profile ${profile}`);
+}
+
+// Starts the checkout's service in the foreground and resolves once it reports ready.
+async function startService(): Promise<void> {
+  fs.mkdirSync(profile, { recursive: true, mode: 0o700 });
+  const cli = async (command: 'status' | 'stop'): Promise<unknown> => {
+    const child = spawn(process.execPath, [serviceCli, '--profile', profile, command], { cwd: root, env: childEnv, stdio: 'ignore' });
+    const [code] = await once(child, 'exit');
+    return code;
+  };
+  // A service this loop did not start (a LaunchAgent from an older loop, or one left behind) may
+  // not be offline: stop it, then run our own.
+  if ((await cli('status')) === 0) {
+    log(`stopping a service for ${profile} that this loop did not start (it may not be offline)`);
+    if ((await cli('stop')) !== 0) throw new Error('could not stop the running service for the checkout profile');
+  }
+  // Starting is this loop's explicit start: clear a stop marker (from the stop above or the tray's
+  // Stop). Its LaunchAgent never relaunches by itself (RunAtLoad and KeepAlive are false).
+  fs.rmSync(path.join(profile, 'service-stopped.json'), { force: true });
+  await new Promise<void>((resolve, reject) => {
+    const child = owned(process.execPath, [serviceCli, '--profile', profile, 'serve'], {
+      stdout: (line) => {
+        if (line.includes('"event":"ready"')) {
+          log(`service ready (pid ${String(child.pid)}, loopback only)`);
+          resolve();
+        }
+      },
+    });
+    child.once('exit', (code, signal) => {
+      reject(new Error(`service exited before ready (${signal ?? String(code)})`));
+      if (!stopping) log(`service exited (${signal ?? String(code)}); press Ctrl-C and run pnpm dev again`);
+    });
+  });
+}
+
+function scheduleRestart(origin: string): void {
+  if (stopping) return;
+  clearTimeout(restartTimer);
+  restartTimer = setTimeout(() => {
+    void (async () => {
+      try {
+        await assemble();
+        if (!withElectron) return log('dev-build reassembled (--no-electron: Electron not restarted)');
+        await stopChild(electron);
+        if (!stopping) startElectron(origin);
+      } catch (error) {
+        log(`restart failed: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    })();
+  }, 150);
+}
+
+function scheduleExtensionBuild(): void {
+  clearTimeout(extensionTimer);
+  extensionTimer = setTimeout(() => {
+    extensionBuild = extensionBuild.then(async () => {
+      if (stopping) return;
+      try {
+        await run(process.execPath, [path.join(source, 'build-terminal-extension.mts')]);
+        log('extension rebuilt in .dwarf/terminal/extension; reload it in your development Chrome profile');
+      } catch (error) {
+        log(`extension build failed: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    });
+  }, 200);
+}
+
+async function shutdown(code: number): Promise<void> {
+  if (stopping) return;
+  stopping = true;
+  clearTimeout(restartTimer);
+  clearTimeout(extensionTimer);
+  for (const watcher of watchers) watcher.close();
+  await extensionBuild;
+  // Electron first: a window that outlived the service would retry connecting to it.
+  await stopChild(electron);
+  await Promise.all([...children].map((child) => stopChild(child)));
+  await server?.close();
+  log('stopped; no owned child processes remain');
+  process.exitCode = code;
+}
+
+process.on('SIGINT', () => void shutdown(0));
+process.on('SIGTERM', () => void shutdown(0));
+
+try {
+  // Initial builds from source so a clean checkout works without prebuilt output.
+  // The emit wrapper also removes stale emitted files whose source was renamed or deleted.
+  for (const compiler of compilers) await run(process.execPath, [path.join(root, 'tooling/typescript/emit.mts'), compiler.project]);
+  await run(process.execPath, [path.join(root, 'tooling/typescript/emit.mts'), path.join(root, 'apps/local-server/tsconfig.json')]);
+  await run(process.execPath, [path.join(source, 'prepare-terminal.mts')]);
+  await run(process.execPath, [path.join(source, 'build-terminal-extension.mts')]);
+  await startService();
+  await assemble();
+  server = await createServer({
+    configFile: false,
+    root: source,
+    publicDir: false,
+    appType: 'custom',
+    cacheDir: path.join(root, '.dwarf/terminal/vite-cache'),
+    logLevel: 'warn',
+    plugins: [rendererCommonJsSources, react()],
+    server: { host: '127.0.0.1', port: 0, strictPort: false, fs: { strict: true, allow: [root] } },
+    define: { 'process.env.NODE_ENV': JSON.stringify('development') },
+  });
+  const viteServer = server;
+  viteServer.middlewares.use((request, response, next) => {
+    if (request.url !== '/' && request.url !== '/index.html') return next();
+    const html = '<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Noscratch (development)</title></head><body><div id="root"></div><script type="module" src="/terminal/entry.tsx"></script></body></html>';
+    viteServer
+      .transformIndexHtml('/', html)
+      .then((transformed) => {
+        response.setHeader('Content-Type', 'text/html; charset=utf-8');
+        response.end(transformed);
+      })
+      .catch(next);
+  });
+  await viteServer.listen();
+  const address = viteServer.httpServer?.address();
+  if (!address || typeof address === 'string') throw new Error('Vite did not bind a loopback port');
+  const origin = `http://127.0.0.1:${String(address.port)}`;
+  log(`renderer HMR at ${origin}/`);
+  for (const compiler of compilers) {
+    owned(process.execPath, [compiler.tsc, '-p', compiler.project, '--watch', '--preserveWatchOutput'], {
+      stdout: (line) => {
+        const result = /Found (\d+) errors?\. Watching for file changes\./.exec(line);
+        if (!result) {
+          if (/error TS\d+/.test(line)) process.stdout.write(`${line}\n`);
+          return;
+        }
+        const clean = result[1] === '0';
+        const first = !compiled.has(compiler.name);
+        compiled.set(compiler.name, clean);
+        log(`${compiler.name} ${clean ? 'compiled' : `has ${String(result[1])} error(s); keeping the previous build`}`);
+        if (clean && !first) scheduleRestart(origin);
+      },
+    });
+  }
+  const extensionPattern = /\.(?:ts|html|css|json)$/;
+  watchers.push(fs.watch(extensionSource, (_event, name) => { if (name && extensionPattern.test(String(name)) && !String(name).endsWith('.d.ts')) scheduleExtensionBuild(); }));
+  if (withElectron) startElectron(origin);
+  else log('--no-electron: service, compilers, Vite and extension rebuild are running');
+} catch (error) {
+  log(error instanceof Error ? error.message : String(error));
+  await shutdown(1);
+}

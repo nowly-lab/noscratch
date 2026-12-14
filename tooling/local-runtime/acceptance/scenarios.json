@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "scope": "Real Chromium UI, actual owned extension/native/encrypted runtime; fake provider SDK responses and deterministic fake Codex PTYs only",
+  "safety": "Fresh browser/runtime directories, no live accounts or sends, unique fixture host name, local HTTPS pages resolved only inside this browser process, Electron import forbidden",
+  "scenarios": [
+    {"id":"first-use", "preconditions":"No browser identity/workspace settings/Electron or personal OpenTabs in fixture", "action":"Load owned extension in empty browser profile; click fake Slack child once", "expect":"Native bootstrap creates identity without pairing; the application creates and saves its private Slack/workspace child and starts one dedicated session without directory entry; root2 messages, four fake draft patterns", "screenshots":["slack-draft.png"]},
+    {"id":"reopen-race", "preconditions":"Actual terminal session; control response delayed800ms in fixture", "action":"Wheel in terminal then click outside within120ms; reopen after response; focus terminal and type TASK9_REOPEN_OK followed by Return", "expect":"RED baseline emits resize(null,null)/Invalid command; fixed artifact emits no invalid request, retains session/output and displays FIXTURE ECHO: TASK9_REOPEN_OK", "screenshots":["outside-closed.png","reopened-input.png"]},
+    {"id":"second-click", "action":"Click same Slack reply again", "expect":"Different session ID/generation with saved cwd, no folder prompt", "screenshots":["slack-second-session.png"]},
+    {"id":"chatwork", "action":"Navigate fake Chatwork and click selected message; save first workspace cwd", "expect":"Actual Chatwork capture/entry, partial history note, bound fake provider, distinct session/four patterns", "screenshots":["chatwork-draft.png"]},
+    {"id":"gmail", "action":"Navigate fake Gmail and click visible message; save first account cwd", "expect":"Actual Gmail capture/entry, account hash and partial note, bound fake provider, distinct session/four patterns; no send capability", "screenshots":["gmail-draft.png"]}
+  ]
+}
