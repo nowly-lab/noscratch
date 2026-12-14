@@ -672,8 +672,7 @@
         "dev-command",
         "offline-aggregate",
         "dev-event"
-      ],
-      "changed": true
+      ]
     },
     {
       "term": "添付ファイル",
