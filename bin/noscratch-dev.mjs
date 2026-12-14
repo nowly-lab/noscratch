@@ -11,7 +11,9 @@ import path from 'node:path';
 const HTTPS_REPO = 'https://github.com/nowly-lab/noscratch.git';
 const SSH_REPO = 'git@github.com:nowly-lab/noscratch.git';
 const MINIMUM_NODE = [24, 20];
-const USAGE = 'usage: npx -y github:nowly-lab/noscratch [--dir <path>] [--ref <branch>] [--repo <git url or path>] [-- <pnpm dev args>]';
+// One checkout per Mac by default, wherever npx is run from: ~/.noscratch.
+const DEFAULT_DIR = path.join(os.homedir(), '.noscratch');
+const USAGE = 'usage: npx -y github:nowly-lab/noscratch [--dir <path> (default ~/.noscratch)] [--ref <branch>] [--repo <git url or path>] [-- <pnpm dev args>]';
 
 const say = (message) => void process.stdout.write(`[noscratch] ${message}\n`);
 const warn = (message) => void process.stderr.write(`[noscratch] ${message}\n`);
@@ -23,7 +25,7 @@ function fail(reason) {
 
 /** @returns {{ok: true, help: boolean, dir: string, ref: string | undefined, repo: string | undefined, devArgs: string[]} | {ok: false, reason: string}} */
 function parseArgs(argv) {
-  const options = { help: false, dir: 'noscratch', ref: undefined, repo: undefined };
+  const options = { help: false, dir: DEFAULT_DIR, ref: undefined, repo: undefined };
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
     if (arg === '--') return { ok: true, ...options, devArgs: argv.slice(index + 1) };

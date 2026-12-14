@@ -10,8 +10,10 @@
 // - runtime and desktop main/preload/terminal `.cts` sources: tsc --watch emits in place; each
 //   successful compile reassembles dev-build and restarts only this loop's Electron child.
 // - renderer TSX/CSS: Vite dev server on 127.0.0.1 with React fast refresh (HMR).
-// - extension sources: rebuilds .dwarf/terminal/extension; reload the unpacked extension in the
-//   development Chrome profile yourself (it still talks to the installed app's service).
+// - extension sources: rebuilds .dwarf/terminal/extension; reload the unpacked extension in Chrome
+//   yourself. While the loop runs, Chrome's one native messaging registration points at this
+//   checkout's service (dev-native-host.mts), so that extension connects here, not to the installed
+//   app; Ctrl-C gives the registration back. Do not run the installed app at the same time.
 // The service is started once and keeps its sessions across Electron restarts; restart the loop
 // (Ctrl-C, then `pnpm dev`) to run runtime or local-server changes in the service.
 //
@@ -20,10 +22,12 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
+import os from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 import react from '@vitejs/plugin-react';
 import { createServer, transformWithOxc, type Plugin, type ViteDevServer } from 'vite';
+import { claimNativeHost, releaseNativeHost } from './dev-native-host.mts';
 import { readProductVersion } from './product-metadata.mts';
 
 const source = import.meta.dirname;
@@ -33,11 +37,16 @@ const output = path.join(root, '.dwarf/terminal/dev-build');
 const profile = path.join(root, '.dwarf/terminal/profile');
 const serviceCli = path.join(root, 'apps/local-server/src/cli.cjs');
 const withElectron = !process.argv.includes('--no-electron');
+const extensionOutput = path.join(root, '.dwarf/terminal/extension');
+const hostDirectory = path.join(os.homedir(), 'Library/Application Support/Google/Chrome/NativeMessagingHosts');
 // `pnpm dev:check-offline` only: Electron records Chromium's network log there and, because that
 // check runs everything inside a network-deny `sandbox-exec` that Chromium's own sandbox cannot
 // nest in, starts without Chromium's process sandbox.
 const checkDirectory = process.env.NOSCRATCH_OFFLINE_PROBE_LOG ? process.argv.find((arg) => arg.startsWith('--check-offline='))?.slice('--check-offline='.length) : undefined;
 let electronStarts = 0;
+// The offline check runs in a sandbox and must leave Chrome's registration alone.
+const connectsChrome = !checkDirectory;
+let claimedChrome = false;
 const electronArgs = (): string[] => (checkDirectory ? ['--no-sandbox', `--log-net-log=${path.join(checkDirectory, `netlog-${String(++electronStarts)}.json`)}`, '--net-log-capture-mode=Everything'] : []);
 const require = createRequire(import.meta.url);
 const compilers = [
@@ -105,8 +114,8 @@ async function stopChild(child: ChildProcess | undefined): Promise<void> {
   }
 }
 
-function owned(command: string, args: readonly string[], options: { stdout?: (line: string) => void } = {}): ChildProcess {
-  const child = spawn(command, args, { cwd: root, env: childEnv, stdio: ['ignore', 'pipe', 'inherit'] });
+function owned(command: string, args: readonly string[], options: { stdout?: (line: string) => void; env?: NodeJS.ProcessEnv } = {}): ChildProcess {
+  const child = spawn(command, args, { cwd: root, env: options.env ?? childEnv, stdio: ['ignore', 'pipe', 'inherit'] });
   children.add(child);
   child.on('exit', () => children.delete(child));
   if (child.stdout) createInterface({ input: child.stdout }).on('line', (line) => (options.stdout ? options.stdout(line) : process.stdout.write(`${line}\n`)));
@@ -164,7 +173,9 @@ async function startService(): Promise<void> {
   // Stop). Its LaunchAgent never relaunches by itself (RunAtLoad and KeepAlive are false).
   fs.rmSync(path.join(profile, 'service-stopped.json'), { force: true });
   await new Promise<void>((resolve, reject) => {
+    // The checkout has no installed browser bridge: the service runs the checkout's own (browser-provider.cts).
     const child = owned(process.execPath, [serviceCli, '--profile', profile, 'serve'], {
+      env: { ...childEnv, NOSCRATCH_DEV_BROWSER_BRIDGE: '1' },
       stdout: (line) => {
         if (line.includes('"event":"ready"')) {
           log(`service ready (pid ${String(child.pid)}, loopback only)`);
@@ -177,6 +188,31 @@ async function startService(): Promise<void> {
       if (!stopping) log(`service exited (${signal ?? String(code)}); press Ctrl-C and run pnpm dev again`);
     });
   });
+}
+
+// Chrome's registration now names this checkout's service; the allowed extension list is the
+// runtime's (fixed IDs plus the unpacked Noscratch extensions Chrome has loaded).
+function connectChrome(): void {
+  if (!connectsChrome) return;
+  if (!fs.existsSync(path.dirname(hostDirectory))) return log('Google Chrome is not set up on this Mac; the extension connection is skipped');
+  if (fs.existsSync(path.join(profile, 'service-install.json'))) log(`${profile} holds install records from an older loop: the service uses them, not this checkout's browser bridge; delete the profile to use the checkout's`);
+  const origins: unknown = require('@slack-terminal/runtime/extension-origins').allowedExtensionOrigins(os.homedir());
+  if (!Array.isArray(origins) || !origins.every((origin) => typeof origin === 'string')) throw new Error('allowed extension origins unavailable');
+  const claimed = claimNativeHost({ hostDirectory, profile, root, nodePath: process.execPath }, origins);
+  claimedChrome = true;
+  log(`Chrome extension connects to this checkout${claimed.previous ? ' (the previous registration comes back on Ctrl-C)' : ''}`);
+  log(`load it once in chrome://extensions → Load unpacked: ${extensionOutput} (in the file dialog, ⌘⇧. shows hidden folders)`);
+}
+
+function disconnectChrome(): void {
+  if (!claimedChrome) return;
+  claimedChrome = false;
+  try {
+    const result = releaseNativeHost({ hostDirectory, profile });
+    log(result === 'restored' ? 'Chrome registration given back to the installed app' : result === 'removed' ? 'Chrome registration removed' : 'Chrome registration is held by another app or checkout; left as it is');
+  } catch (error) {
+    log(`could not give back the Chrome registration: ${error instanceof Error ? error.message : String(error)}`);
+  }
 }
 
 function scheduleRestart(origin: string): void {
@@ -221,6 +257,7 @@ async function shutdown(code: number): Promise<void> {
   // Electron first: a window that outlived the service would retry connecting to it.
   await stopChild(electron);
   await Promise.all([...children].map((child) => stopChild(child)));
+  disconnectChrome();
   await server?.close();
   log('stopped; no owned child processes remain');
   process.exitCode = code;
@@ -228,6 +265,10 @@ async function shutdown(code: number): Promise<void> {
 
 process.on('SIGINT', () => void shutdown(0));
 process.on('SIGTERM', () => void shutdown(0));
+// Closing the terminal window or tab sends SIGHUP.
+process.on('SIGHUP', () => void shutdown(0));
+// Whatever ends the loop (an uncaught error included), Chrome must not stay on a dead launcher.
+process.on('exit', () => disconnectChrome());
 
 try {
   // Initial builds from source so a clean checkout works without prebuilt output.
@@ -237,6 +278,7 @@ try {
   await run(process.execPath, [path.join(source, 'prepare-terminal.mts')]);
   await run(process.execPath, [path.join(source, 'build-terminal-extension.mts')]);
   await startService();
+  connectChrome();
   await assemble();
   server = await createServer({
     configFile: false,

@@ -641,7 +641,7 @@
     },
     {
       "term": "開発モード",
-      "meaning": "チェックアウトから pnpm dev（npm run dev）の1コマンドで、チェックアウト専用プロファイルのローカルサービスと Electron を開発用に起動する形。すべての子プロセスに NOSCRATCH_OFFLINE=1 を渡し、PostHog の障害通知・自動更新・ストアリンクを止め、Electron は loopback 以外の名前を解決しない。pnpm dev:check-offline が通信拒否の sandbox で外部への試みがないことを確かめる。 チェックアウトがなくても npx -y github:nowly-lab/noscratch が ./noscratch に clone し、pnpm install と pnpm dev を順に実行する。",
+      "meaning": "チェックアウトから pnpm dev（npm run dev）の1コマンドで、チェックアウト専用プロファイルのローカルサービスと Electron を開発用に起動する形。すべての子プロセスに NOSCRATCH_OFFLINE=1 を渡し、PostHog の障害通知・自動更新・ストアリンクを止め、Electron は loopback 以外の名前を解決しない。pnpm dev:check-offline が通信拒否の sandbox で外部への試みがないことを確かめる。 チェックアウトがなくても npx -y github:nowly-lab/noscratch が ~/.noscratch（--dir で変更可）に clone し、pnpm install と pnpm dev を順に実行する。 起動中は Mac に1つだけの Chrome ネイティブホスト登録をチェックアウトのサービスへ向け、パッケージ化されていない拡張として読み込んだ .dwarf/terminal/extension がつながる。終了時に元の登録へ戻す（なければ消す）。インストール版アプリと同時には使えない。",
       "code": [
         "offlineMode",
         "OFFLINE_HOST_RESOLVER_RULES"

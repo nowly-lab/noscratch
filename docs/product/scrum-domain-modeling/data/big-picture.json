@@ -3190,7 +3190,7 @@
       "id": "dev-command",
       "type": "command",
       "domain": "diagnostic",
-      "text": "チェックアウトから開発モードで起動する（pnpm dev）",
+      "text": "チェックアウトから開発モードで起動する（pnpm dev）。起動中は Chrome 拡張の接続先（ネイティブホスト登録）をチェックアウトのサービスにし、終了時に元へ戻す",
       "evidence": [
         {
           "path": "apps/desktop/dev-terminal.mts",
@@ -3201,14 +3201,30 @@
           "path": "apps/desktop/dev-terminal.mts",
           "symbol": "startService",
           "role": "rule"
+        },
+        {
+          "path": "apps/desktop/dev-native-host.mts",
+          "symbol": "claimNativeHost",
+          "role": "rule"
+        },
+        {
+          "path": "apps/desktop/dev-native-host.mts",
+          "symbol": "releaseNativeHost",
+          "role": "rule"
+        },
+        {
+          "path": "apps/local-server/src/browser-provider.cts",
+          "symbol": "createServiceBrowser",
+          "role": "rule"
         }
-      ]
+      ],
+      "changed": true
     },
     {
       "id": "npx-dev-command",
       "type": "command",
       "domain": "diagnostic",
-      "text": "GitHub から npx で開発モードを起動する（npx -y github:nowly-lab/noscratch）",
+      "text": "GitHub から npx で開発モードを起動する（npx -y github:nowly-lab/noscratch、既定の置き場所は ~/.noscratch）",
       "evidence": [
         {
           "path": "bin/noscratch-dev.mjs",
@@ -3218,6 +3234,11 @@
         {
           "path": "bin/noscratch-dev.mjs",
           "symbol": "readPnpm",
+          "role": "rule"
+        },
+        {
+          "path": "bin/noscratch-dev.mjs",
+          "symbol": "parseArgs",
           "role": "rule"
         }
       ],
@@ -3238,8 +3259,7 @@
           "symbol": "decideCheckout",
           "role": "rule"
         }
-      ],
-      "changed": true
+      ]
     },
     {
       "id": "offline-aggregate",

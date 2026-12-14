@@ -1,4 +1,4 @@
-import { createPackagedBrowser } from "@slack-terminal/runtime/packaged-browser";
+import { createServiceBrowser } from "./browser-provider.cjs";
 import { startExtensionAllowlist } from "@slack-terminal/runtime/extension-allowlist";
 import type { BrowserSupervisor } from "@slack-terminal/runtime/browser-supervisor";
 import * as os from "node:os";
@@ -111,7 +111,7 @@ async function serve(options: ServeOptions): Promise<Service> {
       ...options,
       checkLlm:options.checkLlm||((llm)=>checkLlmReadiness({...options,profile,llm})),
       onDiagnostic: diagnostic=>{telemetry.report(diagnostic,{surface:'runtime',operation:'unknown'});options.onDiagnostic?.(diagnostic);},
-      providerFactory: options.providerFactory || (() => (browser = createPackagedBrowser({ profile }))),
+      providerFactory: options.providerFactory || (() => (browser = createServiceBrowser({ profile }))),
       spawnPty,
       spawnReply,
       management: { token, status: () => descriptor, stop },

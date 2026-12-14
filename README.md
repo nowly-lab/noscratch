@@ -9,11 +9,11 @@ The repository was bootstrapped from the Dwarf template. A few browser-build lib
 Start development mode on a Mac (macOS, Node 24.20+, git) without cloning by hand:
 
 ```sh
-npx -y github:nowly-lab/noscratch                  # clones into ./noscratch, installs, runs pnpm dev
+npx -y github:nowly-lab/noscratch                  # clones into ~/.noscratch, installs, runs pnpm dev
 npx -y github:nowly-lab/noscratch -- --no-electron # arguments after -- go to pnpm dev
 ```
 
-`--dir <path>` and `--ref <branch>` choose the folder and branch (an existing checkout must already be on that branch); run it again to fast-forward a clean checkout. `--repo <url>` clones another URL, such as a fork. Development mode sends nothing off the Mac ([details](docs/development/README.md#development-mode-pnpm-dev-nothing-leaves-this-mac)).
+`--dir <path>` and `--ref <branch>` choose the folder and branch (an existing checkout must already be on that branch); run it again to fast-forward a clean checkout. `--repo <url>` clones another URL, such as a fork. While it runs, the Chrome extension connects to it: load `~/.noscratch/.dwarf/terminal/extension` once in chrome://extensions with Load unpacked (⌘⇧. shows hidden folders). Ctrl-C gives Chrome's connection back; do not run the installed app at the same time. Development mode sends nothing off the Mac ([details](docs/development/README.md#development-mode-pnpm-dev-nothing-leaves-this-mac)).
 
 Read [AGENTS.md](AGENTS.md), the [product model](docs/product/scrum-domain-modeling/big-picture.md) and the [development guide](docs/development/README.md). Node 24.20+ and pnpm 10.34.9; install with `pnpm install --frozen-lockfile`.
 

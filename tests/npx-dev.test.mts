@@ -13,7 +13,7 @@ const PNPM = 'pnpm@10.34.9';
 // The user's global git configuration (signing, hooks, insteadOf) must not change the fixture.
 const gitEnv = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
 
-type Fixture = { root: string; bare: string; seed: string; work: string; log: string; fakeBin: string };
+type Fixture = { root: string; bare: string; seed: string; work: string; home: string; log: string; fakeBin: string };
 
 function git(cwd: string, ...args: string[]): string {
   return execFileSync('git', ['-c', 'user.email=t@example.invalid', '-c', 'user.name=t', '-c', 'init.defaultBranch=main', ...args], { cwd, encoding: 'utf8', env: gitEnv, stdio: ['ignore', 'pipe', 'pipe'] }).trim();
@@ -37,9 +37,11 @@ function fixture(packageManager: string = PNPM): Fixture {
   const bare = path.join(root, 'origin.git');
   const seed = path.join(root, 'seed');
   const work = path.join(root, 'work');
+  const home = path.join(root, 'home');
   const fakeBin = path.join(root, 'fake-bin');
   const log = path.join(root, 'npx.log');
   fs.mkdirSync(work);
+  fs.mkdirSync(home);
   fs.mkdirSync(fakeBin);
   git(root, 'init', '-q', '--bare', bare);
   git(root, 'clone', '-q', bare, seed);
@@ -53,24 +55,25 @@ function fixture(packageManager: string = PNPM): Fixture {
     `#!/bin/sh\nprintf '%s\\t%s\\n' "$PWD" "$*" >> "${log}"\ncase "$*" in *" dev"*) exit \${FAKE_NPX_DEV_EXIT:-0};; esac\nexit 0\n`,
     { mode: 0o755 },
   );
-  return { root, bare, seed, work, log, fakeBin };
+  return { root, bare, seed, work, home, log, fakeBin };
 }
 
 function run(f: Fixture, args: string[], env: Record<string, string> = {}, node: string = process.execPath) {
   return spawnSync(node, [bin, '--repo', `file://${f.bare}`, ...args], {
     cwd: f.work,
     encoding: 'utf8',
-    env: { ...gitEnv, PATH: `${f.fakeBin}${path.delimiter}${process.env.PATH ?? ''}`, ...env },
+    env: { ...gitEnv, HOME: f.home, PATH: `${f.fakeBin}${path.delimiter}${process.env.PATH ?? ''}`, ...env },
   });
 }
 
 const calls = (f: Fixture): string[] => (fs.existsSync(f.log) ? fs.readFileSync(f.log, 'utf8').trim().split('\n') : []);
 
-test('clones into ./noscratch and runs install then dev with the checkout pnpm', () => {
+test('clones into ~/.noscratch by default and runs install then dev with the checkout pnpm', () => {
   const f = fixture();
   const result = run(f, []);
   assert.equal(result.status, 0, result.stderr);
-  const checkout = path.join(f.work, 'noscratch');
+  const checkout = path.join(f.home, '.noscratch');
+  assert.deepEqual(fs.readdirSync(f.work), []);
   assert.equal(git(checkout, 'rev-parse', 'HEAD'), git(f.bare, 'rev-parse', 'main'));
   assert.equal(git(checkout, 'rev-parse', '--is-shallow-repository'), 'true');
   assert.deepEqual(calls(f), [`${checkout}\t-y ${PNPM} install --frozen-lockfile`, `${checkout}\t-y ${PNPM} dev`]);
@@ -97,25 +100,25 @@ test('reuses a clean checkout of this repository and fast-forwards it', () => {
   commit(f.seed, 'second', { 'second.txt': 'second\n' });
   const result = run(f, []);
   assert.equal(result.status, 0, result.stderr);
-  assert.ok(fs.existsSync(path.join(f.work, 'noscratch/second.txt')));
+  assert.ok(fs.existsSync(path.join(f.home, '.noscratch/second.txt')));
   assert.equal(calls(f).length, 4);
 });
 
 test('keeps a checkout with local changes as it is', () => {
   const f = fixture();
   assert.equal(run(f, []).status, 0);
-  fs.writeFileSync(path.join(f.work, 'noscratch/local.txt'), 'mine\n');
+  fs.writeFileSync(path.join(f.home, '.noscratch/local.txt'), 'mine\n');
   commit(f.seed, 'second', { 'second.txt': 'second\n' });
   const result = run(f, []);
   assert.equal(result.status, 0, result.stderr);
-  assert.ok(fs.existsSync(path.join(f.work, 'noscratch/local.txt')));
-  assert.ok(!fs.existsSync(path.join(f.work, 'noscratch/second.txt')));
+  assert.ok(fs.existsSync(path.join(f.home, '.noscratch/local.txt')));
+  assert.ok(!fs.existsSync(path.join(f.home, '.noscratch/second.txt')));
   assert.match(result.stdout, /local changes/);
 });
 
 test('refuses a folder that is not a checkout of this repository and leaves it untouched', () => {
   const f = fixture();
-  const other = path.join(f.work, 'noscratch');
+  const other = path.join(f.home, '.noscratch');
   fs.mkdirSync(other);
   fs.writeFileSync(path.join(other, 'keep.txt'), 'keep\n');
   const result = run(f, []);
@@ -174,18 +177,18 @@ test('refuses --ref when the existing checkout is on another branch', () => {
 
 test('clones into an existing empty folder', () => {
   const f = fixture();
-  fs.mkdirSync(path.join(f.work, 'noscratch'));
+  fs.mkdirSync(path.join(f.home, '.noscratch'));
   const result = run(f, []);
   assert.equal(result.status, 0, result.stderr);
-  assert.ok(fs.existsSync(path.join(f.work, 'noscratch/package.json')));
+  assert.ok(fs.existsSync(path.join(f.home, '.noscratch/package.json')));
 });
 
 test('accepts a relative local --repo on the next run', () => {
   const f = fixture();
   const relative = path.relative(f.work, f.bare);
-  const first = spawnSync(process.execPath, [bin, '--repo', relative], { cwd: f.work, encoding: 'utf8', env: { ...gitEnv, PATH: `${f.fakeBin}${path.delimiter}${process.env.PATH ?? ''}` } });
+  const first = spawnSync(process.execPath, [bin, '--repo', relative], { cwd: f.work, encoding: 'utf8', env: { ...gitEnv, HOME: f.home, PATH: `${f.fakeBin}${path.delimiter}${process.env.PATH ?? ''}` } });
   assert.equal(first.status, 0, first.stderr);
-  const second = spawnSync(process.execPath, [bin, '--repo', relative], { cwd: f.work, encoding: 'utf8', env: { ...gitEnv, PATH: `${f.fakeBin}${path.delimiter}${process.env.PATH ?? ''}` } });
+  const second = spawnSync(process.execPath, [bin, '--repo', relative], { cwd: f.work, encoding: 'utf8', env: { ...gitEnv, HOME: f.home, PATH: `${f.fakeBin}${path.delimiter}${process.env.PATH ?? ''}` } });
   assert.equal(second.status, 0, second.stderr);
 });
 
