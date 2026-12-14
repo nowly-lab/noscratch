@@ -5,7 +5,8 @@ import * as path from 'node:path';
 // Starting is the loop's explicit start: clear a stop marker (the tray's Stop, or the loop's own
 // stop of a leftover service) and a start record the Chrome native host left while no service ran
 // (its ensureService authorizes a start, then cancels it; the service refuses a cancelled record
-// with START_CANCELLED).
+// with START_CANCELLED). Not under the service state lock: a native host start racing this
+// delete at the same instant can still cancel the new start; restart pnpm dev then.
 export function prepareDevServiceStart(profile: string): void {
   fs.rmSync(path.join(profile, 'service-stopped.json'), { force: true });
   fs.rmSync(path.join(profile, 'service-start.json'), { force: true });
@@ -16,4 +17,12 @@ export function prepareDevServiceStart(profile: string): void {
 // which the extension built from the same checkout checks.
 export function devServiceEnv(env: NodeJS.ProcessEnv, version: string): NodeJS.ProcessEnv {
   return { ...env, NOSCRATCH_DEV_BROWSER_BRIDGE: '1', NOSCRATCH_DEV_RUNTIME_VERSION: version };
+}
+
+// Quitting the app stops the service too. Without it neither the app nor the extension can connect
+// and nothing restarts it, so a service that stops after ready ends the whole loop (Chrome's
+// registration included). Before ready, the failed start ends it with exit code 1 instead.
+export function serviceExitShutdownCode({ ready, stopping, code }: { ready: boolean; stopping: boolean; code: number | null }): number | null {
+  if (!ready || stopping) return null;
+  return code === 0 ? 0 : 1;
 }
