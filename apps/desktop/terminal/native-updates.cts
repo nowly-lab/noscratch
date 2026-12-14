@@ -67,7 +67,8 @@ export async function createNativeUpdates({app,profile,resourcesPath,onState=()=
  }
  let setup: RuntimeSetup=locationAllowed?{state:'development',version:null}:{state:'unavailable',version:null,code:'MOVE_TO_APPLICATIONS'};
  if(locationAllowed){
-  try{atomicWrite(path.join(profile,"app-version.json"),{version:app.getVersion?.()||config.appVersion});}catch{/* Display metadata must not block startup. */}
+  try{// Offline (pnpm dev) Electron reports its own version; the product version comes from the dev release config.
+  atomicWrite(path.join(profile,"app-version.json"),{version:offline?config.appVersion:app.getVersion?.()||config.appVersion});}catch{/* Display metadata must not block startup. */}
   if(resourcesPath)setup=await bootstrap({artifact:path.join(resourcesPath,'shared-runtime'),profile});
  }
  let updater: UpdaterBackend | undefined;

@@ -28,6 +28,7 @@ import { createInterface } from 'node:readline';
 import react from '@vitejs/plugin-react';
 import { createServer, transformWithOxc, type Plugin, type ViteDevServer } from 'vite';
 import { claimNativeHost, releaseNativeHost } from './dev-native-host.mts';
+import { devServiceEnv, prepareDevServiceStart } from './dev-service.mts';
 import { readProductVersion } from './product-metadata.mts';
 
 const source = import.meta.dirname;
@@ -169,13 +170,13 @@ async function startService(): Promise<void> {
     log(`stopping a service for ${profile} that this loop did not start (it may not be offline)`);
     if ((await cli('stop')) !== 0) throw new Error('could not stop the running service for the checkout profile');
   }
-  // Starting is this loop's explicit start: clear a stop marker (from the stop above or the tray's
-  // Stop). Its LaunchAgent never relaunches by itself (RunAtLoad and KeepAlive are false).
-  fs.rmSync(path.join(profile, 'service-stopped.json'), { force: true });
+  // Starting is this loop's explicit start (dev-service.mts). Its LaunchAgent never relaunches by
+  // itself (RunAtLoad and KeepAlive are false).
+  prepareDevServiceStart(profile);
+  const { version } = await readProductVersion();
   await new Promise<void>((resolve, reject) => {
-    // The checkout has no installed browser bridge: the service runs the checkout's own (browser-provider.cts).
     const child = owned(process.execPath, [serviceCli, '--profile', profile, 'serve'], {
-      env: { ...childEnv, NOSCRATCH_DEV_BROWSER_BRIDGE: '1' },
+      env: devServiceEnv(childEnv, version),
       stdout: (line) => {
         if (line.includes('"event":"ready"')) {
           log(`service ready (pid ${String(child.pid)}, loopback only)`);
@@ -185,7 +186,12 @@ async function startService(): Promise<void> {
     });
     child.once('exit', (code, signal) => {
       reject(new Error(`service exited before ready (${signal ?? String(code)})`));
-      if (!stopping) log(`service exited (${signal ?? String(code)}); press Ctrl-C and run pnpm dev again`);
+      // Quitting the app stops the service too. Without it neither the app nor the extension can
+      // connect, and nothing restarts it, so the whole loop ends (Chrome's registration included).
+      if (!stopping) {
+        log(`service exited (${signal ?? String(code)}), for example because the app quit; run pnpm dev (or npx -y github:nowly-lab/noscratch) again`);
+        void shutdown(code === 0 ? 0 : 1);
+      }
     });
   });
 }

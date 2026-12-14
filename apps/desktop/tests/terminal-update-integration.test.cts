@@ -27,3 +27,8 @@ test('stopping retries prevents another bootstrap; recovery-required is never re
  const options={app:{isPackaged:false,getVersion:()=>config.appVersion},profile,resourcesPath:'/fixture/resources',readConfig:()=>({config:{...config,mode:'development' as const,feedUrl:null},unavailableCode:null}),bootstrap:async()=>{calls++;return {state:'deferred' as const,version:'0.5.0',code};},runtimeRetryMs:20};
  const first=await createNativeUpdates(options);const stop=first.start();stop?.();await new Promise(resolve=>setTimeout(resolve,60));assert.equal(calls,1);code='RECOVERY_REQUIRED';const second=await createNativeUpdates(options);const stopSecond=second.start();t.after(()=>stopSecond?.());await new Promise(resolve=>setTimeout(resolve,60));assert.equal(calls,2);
 });
+test('development mode records the product version, not the Electron version, for the extension',async t=>{
+ const profile=await fs.mkdtemp(path.join(os.tmpdir(),'native-dev-version-'));t.after(()=>fs.rm(profile,{recursive:true,force:true}));
+ await createNativeUpdates({offline:true,app:{isPackaged:false,getVersion:()=>'43.8.4'},profile,readConfig:()=>({config:{...config,mode:'development',appVersion:'0.6.9',feedUrl:null},unavailableCode:'DEVELOPMENT_BUILD'})});
+ assert.deepEqual(JSON.parse(await fs.readFile(path.join(profile,'app-version.json'),'utf8')),{version:'0.6.9'});
+});
