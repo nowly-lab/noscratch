@@ -4,7 +4,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 export type ProcessInspector = (file: string, args: string[], options: { encoding: 'utf8'; timeout: number; maxBuffer: number; stdio: ['ignore', 'pipe', 'pipe'] }) => string;
 const installedApp=/^\/.*\/(?:Noscratch|Slack Terminal)\.app\/Contents\/MacOS\/(?:Noscratch|Electron)(?:\s|$)/;
-const developmentElectron=/^\/.*\/Electron\.app\/Contents\/MacOS\/Electron /;
+const developmentElectron=/^\/.*?\/Electron\.app\/Contents\/MacOS\/Electron /;
 // The development loop (apps/desktop/dev-terminal.mts) runs the app as the checkout's Electron with
 // its dev-build main.cjs: `<…>/Electron.app/Contents/MacOS/Electron <main.cjs> [args]`. Only that exact
 // main.cjs counts, so another checkout's loop or a helper process is not taken for this app.

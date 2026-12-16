@@ -27,6 +27,9 @@ test('development mode counts only this checkout loop Electron as the Mac app',(
  assert.equal(isNoscratchRunning({inspect:ps(`${electron} ${main}.bak`),developmentMain:main}),false);
  assert.equal(isNoscratchRunning({inspect:ps(`/r/my checkout/node_modules/electron/dist/Electron.app/Contents/Frameworks/Electron Helper (Renderer).app/Contents/MacOS/Electron Helper (Renderer) --type=renderer ${main}`),developmentMain:main}),false);
  assert.equal(isNoscratchRunning({inspect:ps(`/usr/bin/node ${main}`),developmentMain:main}),false);
+ assert.equal(isNoscratchRunning({inspect:ps('/Applications/Noscratch.app/Contents/MacOS/Noscratch'),developmentMain:main}),true);
+ const nested='/r/Tools/Electron.app/Contents/MacOS/Electron checkout/.dwarf/terminal/dev-build/main.cjs';
+ assert.equal(isNoscratchRunning({inspect:ps(`/r/x/Electron.app/Contents/MacOS/Electron ${nested}`),developmentMain:nested}),true);
 });
 test('the development app path is used only for an offline, uninstalled checkout profile',t=>{
  const profile=fs.mkdtempSync(path.join(os.tmpdir(),'app-presence-'));t.after(()=>fs.rmSync(profile,{recursive:true,force:true}));
