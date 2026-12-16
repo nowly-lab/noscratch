@@ -5,7 +5,6 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { atomicWrite, readPrivate } from './descriptor.cjs';
 import { BoundTarget } from './reply-contracts.cjs';
 import { Role } from './reply-preferences-contracts.cjs';
 import type { ReplyBindings } from './reply-bindings.cjs';
@@ -39,23 +38,25 @@ const SavedReplySchema = z.strictObject({
 const SavedReplies = z.strictObject({ version: z.literal(1), replies: z.array(SavedReplySchema).max(SAVED_REPLIES_MAX) });
 export type SavedReply = z.infer<typeof SavedReplySchema>;
 
-// readPrivate refuses files over 1 MiB; leave room so the file always reads back.
-const SAVED_BYTES_MAX = 1000 * 1000;
+// Every allowed reply at its largest (roles, waiting text and file names, all JSON-escaped) is
+// under 0.8 MB, so 24 of them fit; the file is still read with the private-file checks.
+export const SAVED_BYTES_MAX = 32 * 1024 * 1024;
+const owned = (file: string): boolean => {
+  const info = fs.lstatSync(file, { throwIfNoEntry: false });
+  if (!info) return false;
+  if (info.isSymbolicLink() || !info.isFile() || info.size > SAVED_BYTES_MAX || (process.getuid && info.uid !== process.getuid())) throw Error('UNSAFE_FILE');
+  return true;
+};
 export type ReplySessionStore = { load(): SavedReply[]; save(replies: SavedReply[]): boolean };
 // Errors are reported as fixed codes: a parse error can quote private text.
 export function createReplySessionStore({ profile, onError = code => console.error('[noscratch-runtime] Saved replies:', code) }: { profile: string; onError?: (code: 'UNREADABLE' | 'WRITE_FAILED') => void }): ReplySessionStore {
   const file = path.join(profile, 'reply-sessions.json');
   let written: string | null = null;
-  // An owned regular file too large for readPrivate is ours to replace; anything else stays refused.
-  const removeOversized = () => {
-    const info = fs.lstatSync(file, { throwIfNoEntry: false });
-    if (info && info.isFile() && !info.isSymbolicLink() && info.size > 1024 * 1024 && (!process.getuid || info.uid === process.getuid())) fs.unlinkSync(file);
-  };
   return {
     load() {
       try {
-        const raw = readPrivate(file);
-        if (raw === null) return [];
+        if (!owned(file)) return [];
+        const raw = fs.readFileSync(file, 'utf8');
         written = raw;
         return SavedReplies.parse(JSON.parse(raw)).replies;
       } catch {
@@ -64,21 +65,22 @@ export function createReplySessionStore({ profile, onError = code => console.err
         return [];
       }
     },
+    // False when the snapshot could not be written whole: updates then wait.
     save(replies) {
       try {
         // One reply that no longer fits the saved shape is left out, not all of them.
         const valid = replies.slice(0, SAVED_REPLIES_MAX).flatMap(reply => { const parsed = SavedReplySchema.safeParse(reply); return parsed.success ? [parsed.data] : []; });
-        // Waiting-send text is what can grow: later replies give theirs up first.
-        let value = JSON.stringify({ version: 1, replies: valid });
-        for (let i = valid.length - 1; Buffer.byteLength(value) > SAVED_BYTES_MAX && i >= 0; i--) {
-          const reply = valid[i];
-          if (reply?.pending) { valid[i] = { ...reply, pending: null }; value = JSON.stringify({ version: 1, replies: valid }); }
-        }
-        if (value === written) return true;
-        removeOversized();
-        atomicWrite(file, value);
+        const value = JSON.stringify({ version: 1, replies: valid }), complete = valid.length === replies.length;
+        if (value === written) return complete;
+        if (Buffer.byteLength(value) > SAVED_BYTES_MAX) throw Error('TOO_LARGE');
+        try { owned(file); } catch { fs.unlinkSync(file); }
+        const temp = file + '.' + randomUUID();
+        try {
+          fs.writeFileSync(temp, value, { flag: 'wx', mode: 0o600 });
+          fs.renameSync(temp, file);
+        } finally { fs.rmSync(temp, { force: true }); }
         written = value;
-        return true;
+        return complete;
       } catch {
         onError('WRITE_FAILED');
         return false;

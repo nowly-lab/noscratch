@@ -55,7 +55,7 @@ export type Runtime = {
   manager: ReplyManager;
   replyControl: ReplyControl;
   server: TerminalServer;
-  readonly restored: Promise<number>;
+  resumeSaved(): Promise<number>;
   start(): Promise<Descriptor>;
   stop(): Promise<void>;
 };
@@ -142,7 +142,7 @@ export async function createRuntime({
   // Running replies are saved as they change and resumed by the next service. Saving starts only
   // after the saved ones were resumed, and stops before shutdown so stopping never forgets them.
   const store = createReplySessionStore({ profile });
-  let saving = false, saved = true, restoring: Promise<number> = Promise.resolve(0);
+  let saving = false, saved = true, resumeStarted = false, restoring: Promise<number> = Promise.resolve(0);
   const save = () => {
     if (!saving) return;
     saved = store.save(savedReplies({ restorable: base.restorable(), metas: directory.list(), pending: id => pending.saved(id) }));
@@ -160,8 +160,16 @@ export async function createRuntime({
     replyControl,
     server,
     replyBindings,
-    // Resolves with how many saved replies resumed after start().
-    get restored() {
+    // Called by the service once it is published and has answered its identity check: saved replies
+    // start again then (each LLM launch takes time), and the file is kept until they all did.
+    // Resolves with how many came back.
+    resumeSaved() {
+      if (!gateway || stopping || resumeStarted) return restoring;
+      resumeStarted = true;
+      restoring = restoreReplies({ saved: store.load(), manager, bindings: replyBindings, pending, directory, now, active: () => !stopping }).then(count => {
+        if (!stopping) { saving = true; save(); }
+        return count;
+      });
       return restoring;
     },
     get providers() {
@@ -186,17 +194,6 @@ export async function createRuntime({
         if (!endpoint) throw Error('Browser listener unavailable');
         mcpEndpoint=gateway?endpoint.replace('ws:','http:').replace('/terminal','/mcp'):null;
         if (stopping) throw Error('STOPPED');
-        // The MCP endpoint exists now, so resumed replies get their own reply credential. They resume
-        // after the service is published (each LLM launch takes time); the file is kept until then.
-        if (gateway && !saving) {
-          const load = store.load();
-          restoring = new Promise<number>(resolve => { setImmediate(() => {
-            void restoreReplies({ saved: load, manager, bindings: replyBindings, pending, directory, now, active: () => !stopping }).then(count => {
-              if (!stopping) { saving = true; save(); }
-              resolve(count);
-            });
-          }); });
-        }
         if (!sweep) {
           const timer = setInterval(() => {
             void Promise.resolve()

@@ -31,11 +31,14 @@ server.listen(listen);process.on('SIGTERM',()=>process.exit(0));
 const setup = (t: TestContext, env: Record<string, string>) => {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'codex-resume-')));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  t.mock.method(codexConfig, 'createCodexMcpConfig', () => ({ args: [], env: { ...process.env, FAKE_CWD: dir, ...env } }));
+  const configured = () => ({ args: [], env: { ...process.env, FAKE_CWD: dir, ...env } });
+  // A resumed reply must not block the service: it uses only the asynchronous check.
+  const blocking = t.mock.method(codexConfig, 'createCodexMcpConfig', configured);
+  const background = t.mock.method(codexConfig, 'createCodexMcpConfigAsync', async () => configured());
   t.mock.method(codexConfig, 'assertCodexMcpIsolation', () => {});
   let launched: string[] = [];
   const child: Pty = { write() {}, resize() {}, kill() {}, onData() { return { dispose() {} }; }, onExit() { return { dispose() {} }; } };
-  return { dir, codexPath: fakeCodex(dir), launched: () => launched, spawn: (_file: string, args: string[]) => { launched = args; return child; } };
+  return { dir, codexPath: fakeCodex(dir), blocking: () => blocking.mock.callCount(), background: () => background.mock.callCount(), launched: () => launched, spawn: (_file: string, args: string[]) => { launched = args; return child; } };
 };
 const until = async (check: () => boolean) => { for (let i = 0; i < 200 && !check(); i++) await new Promise(r => setTimeout(r, 25)); assert.ok(check()); };
 
@@ -79,6 +82,8 @@ test('a resumed Codex reply with nothing to do is not busy, and a thread that lo
   const activity: string[] = [];
   codex.onActivity(event => activity.push(event.type));
   assert.deepEqual(activity, [], 'no placeholder turn without a prompt');
+  assert.equal(fixture.blocking(), 0, 'no synchronous CLI check while resuming');
+  assert.equal(fixture.background(), 1);
   await codex.enqueue('続けて');
   const queued: string[] = JSON.parse(fs.readFileSync(path.join(fixture.dir, 'queue.json'), 'utf8'));
   assert.equal(queued[queued.indexOf('--thread') + 1], THREAD);

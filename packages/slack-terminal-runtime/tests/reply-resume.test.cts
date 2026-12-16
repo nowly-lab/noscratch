@@ -26,7 +26,7 @@ const llm = () => {
 // Saved replies resume in the background after the service is up; tests wait for that.
 const start = async (profile: string, fake: { spawnReply: (prompt: string, options: PtyOptions) => Pty }) => {
   const rt = await makeRuntime({ profile, now: () => 1_000_000, spawnReply: fake.spawnReply, resolveCapture: async () => ({ target: target() }) });
-  await rt.restored;
+  await rt.resumeSaved();
   return rt;
 };
 
@@ -117,4 +117,26 @@ test('a Codex reply whose thread is learned just before the service stops still 
   t.after(() => after.stop());
   assert.equal(after.manager.list().find(s => s.id === started.id)?.state, 'running');
   assert.deepEqual(launched.at(-1)?.conversation, { id: 'thread-late', resume: true });
+});
+
+test('when the replies cannot be saved, an update waits instead of losing them', async t => {
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'reply-resume-'));
+  t.after(() => fs.rmSync(profile, { recursive: true, force: true }));
+  let clock = 1_000_000;
+  const fake = llm();
+  const rt = await makeRuntime({ profile, now: () => clock, spawnReply: fake.spawnReply, resolveCapture: async () => ({ target: target() }) });
+  t.after(() => rt.stop());
+  await rt.resumeSaved();
+  session(await rt.command('a', 'reply-start', { requestId: randomUUID(), issuedAt: clock, captureId: 'c1', context: context() }, 'device'));
+  clock += 120_000;
+  assert.equal((await rt.manager.prepareUpdate()).status, 'ready', 'a quiet, saved reply lets the update in');
+  const again = await makeRuntime({ profile: fs.mkdtempSync(path.join(os.tmpdir(), 'reply-resume-')), now: () => clock, spawnReply: fake.spawnReply, resolveCapture: async () => ({ target: target() }) });
+  t.after(() => again.cleanup());
+  await again.resumeSaved();
+  // The file's place is taken by something the store must not replace.
+  fs.rmSync(path.join(again.profile, 'reply-sessions.json'), { force: true });
+  fs.mkdirSync(path.join(again.profile, 'reply-sessions.json'));
+  session(await again.command('a', 'reply-start', { requestId: randomUUID(), issuedAt: clock, captureId: 'c2', context: context() }, 'device'));
+  clock += 120_000;
+  assert.equal((await again.manager.prepareUpdate()).status, 'busy');
 });
