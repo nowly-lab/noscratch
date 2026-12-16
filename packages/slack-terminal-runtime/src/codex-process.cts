@@ -123,8 +123,14 @@ export function spawnCodexProcess(prompt: string, options: PtyOptions, spawnPty:
     requests.set(id,{resolve,reject,timer});socket?.send(JSON.stringify({id,method,params}));
   });
   const ready = (async()=>{
-    const { args: configuredArgs, env } = started ?? startBackend(await createCodexMcpConfigAsync(configuration));
-    if(stopped) throw Error('Codex stopped');
+    if (!started) {
+      const configured = await createCodexMcpConfigAsync(configuration);
+      // Stopped while the check ran: no app server may start for a reply that is gone.
+      if (stopped) throw Error('Codex stopped');
+      startBackend(configured);
+    }
+    if (!started) throw Error('Codex stopped');
+    const { args: configuredArgs, env } = started;
     for(let i=0;!fs.existsSync(socketPath);i++){
       if(stopped || i>=100) throw Error('Codex startup timeout');
       await new Promise<void>(r=>setTimeout(r,100));

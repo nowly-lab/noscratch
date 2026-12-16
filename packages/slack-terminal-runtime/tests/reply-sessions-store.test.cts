@@ -57,3 +57,22 @@ test('a reply that no longer fits the saved shape is left out, and the save repo
     assert.equal(store.load().length, 1);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('a link or folder in the file\'s place is refused, never deleted or followed', () => {
+  const dir = profile();
+  try {
+    const file = path.join(dir, 'reply-sessions.json'), elsewhere = path.join(dir, 'elsewhere.txt');
+    fs.writeFileSync(elsewhere, 'keep');
+    fs.symlinkSync(elsewhere, file);
+    const errors: string[] = [];
+    const store = createReplySessionStore({ profile: dir, onError: code => errors.push(code) });
+    assert.equal(store.save([reply('x')]), false);
+    assert.ok(fs.lstatSync(file).isSymbolicLink());
+    assert.equal(fs.readFileSync(elsewhere, 'utf8'), 'keep');
+    fs.unlinkSync(file);
+    fs.mkdirSync(file);
+    assert.equal(store.save([reply('x')]), false);
+    assert.ok(fs.statSync(file).isDirectory());
+    assert.deepEqual(errors, ['WRITE_FAILED', 'WRITE_FAILED']);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});

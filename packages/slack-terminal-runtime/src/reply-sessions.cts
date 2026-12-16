@@ -73,7 +73,8 @@ export function createReplySessionStore({ profile, onError = code => console.err
         const value = JSON.stringify({ version: 1, replies: valid }), complete = valid.length === replies.length;
         if (value === written) return complete;
         if (Buffer.byteLength(value) > SAVED_BYTES_MAX) throw Error('TOO_LARGE');
-        try { owned(file); } catch { fs.unlinkSync(file); }
+        // A link, a folder or someone else's file in its place fails the save (updates then wait).
+        owned(file);
         const temp = file + '.' + randomUUID();
         try {
           fs.writeFileSync(temp, value, { flag: 'wx', mode: 0o600 });

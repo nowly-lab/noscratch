@@ -88,3 +88,17 @@ test('a resumed Codex reply with nothing to do is not busy, and a thread that lo
   const queued: string[] = JSON.parse(fs.readFileSync(path.join(fixture.dir, 'queue.json'), 'utf8'));
   assert.equal(queued[queued.indexOf('--thread') + 1], THREAD);
 });
+
+test('a resumed Codex reply stopped while its MCP check runs never starts an app server', async t => {
+  const fixture = setup(t, {});
+  let finish: () => void = () => {};
+  const checked = new Promise<void>(resolve => { finish = resolve; });
+  t.mock.method(codexConfig, 'createCodexMcpConfigAsync', async () => { await checked; return { args: [], env: { ...process.env } }; });
+  const codex = spawnCodexProcess('', { codexPath: fixture.codexPath, cwd: fixture.dir, env: {}, cols: 80, rows: 24, name: 'xterm', conversation: { id: THREAD, resume: true } }, fixture.spawn);
+  codex.kill();
+  finish();
+  await codex.closed;
+  // The fake app server records its arguments as soon as it runs.
+  await new Promise(resolve => setTimeout(resolve, 1500));
+  assert.equal(fs.existsSync(path.join(fixture.dir, 'server.json')), false);
+});
