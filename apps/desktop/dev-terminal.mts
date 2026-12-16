@@ -312,9 +312,19 @@ async function settleService(): Promise<void> {
     await serviceCliRun('stop');
     await exited();
   }
-  if (alive(pid)) process.kill(pid, 'SIGTERM');
+  const signal = (name: NodeJS.Signals): void => {
+    try {
+      process.kill(pid, name);
+    } catch {
+      // Exited between the check and the signal.
+    }
+  };
+  if (alive(pid)) signal('SIGTERM');
   await exited();
-  if (alive(pid)) process.kill(pid, 'SIGKILL');
+  if (alive(pid)) {
+    log(`the service (pid ${String(pid)}) ignored SIGTERM for 5 s; killing it (its reply LLMs may be left running)`);
+    signal('SIGKILL');
+  }
   removeDevServiceRecord(profile);
 }
 
