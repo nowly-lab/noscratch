@@ -13,6 +13,7 @@ type Pending = { resolve(value: unknown): void; reject(error: Error): void; time
 type Resource = { name: string; present: boolean; release(): void };
 export type CodexProcess = Pty & {
   closed: Promise<void>;
+  readonly conversationId: string | undefined;
   readonly failed: boolean;
   readonly ready: boolean;
   enqueue(text: string): Promise<void>;
@@ -30,9 +31,13 @@ export function spawnCodexProcess(prompt: string, options: PtyOptions, spawnPty:
   const directory = fs.mkdtempSync('/tmp/slack-codex-'); fs.chmodSync(directory, 0o700);
   const socketPath = path.join(directory, 's'), endpoint = 'unix://' + socketPath;
   const env = {...configured.env}; delete env.ELECTRON_RUN_AS_NODE;
-  const backend = spawn(executable, [...configured.args,'app-server', '--listen', endpoint], {cwd:options.cwd, env, stdio:['ignore','ignore','ignore']});
+  // A resumed reply already knows its thread; a new one learns it from thread/started.
+  const resuming = options.conversation?.resume === true ? options.conversation.id : undefined;
+  // `codex resume --remote` refuses permission flags, so a resumed reply's app server carries the same policy.
+  const policy = resuming ? ['-c','sandbox_mode="danger-full-access"','-c','approval_policy="never"'] : [];
+  const backend = spawn(executable, [...configured.args,...policy,'app-server', '--listen', endpoint], {cwd:options.cwd, env, stdio:['ignore','ignore','ignore']});
   const dataListeners = new Set<(data: string) => void>(), exitListeners = new Set<(event: PtyExit) => void>(), activityListeners = new Set<(event: { type: Activity }) => void>(), requests = new Map<number, Pending>(), activeTurns = new Set<unknown>(), activeTools = new Set<unknown>();
-  let pty: Pty | undefined, socket: WebSocket | undefined, thread: string | undefined, failed = false, stopped = false, seq = 0, size = {cols:options.cols,rows:options.rows};
+  let pty: Pty | undefined, socket: WebSocket | undefined, thread: string | undefined = resuming, failed = false, stopped = false, seq = 0, size = {cols:options.cols,rows:options.rows};
   let exitResult: PtyExit | undefined, cleaning = false, backendExited = false, ptyExited = false, socketClosed = false;
   let forceBackend: NodeJS.Timeout | undefined,backendDone: () => void = () => {};
   const closed=new Promise<void>(resolve=>{backendDone=resolve;});
@@ -158,14 +163,25 @@ export function spawnCodexProcess(prompt: string, options: PtyOptions, spawnPty:
     if (resolvedConfig === null || resolvedConfig === undefined) throw TypeError('Invalid Codex config');
     assertCodexMcpIsolation(prop(resolvedConfig,'config'),options.mcp?.endpoint);
     if(stopped)throw Error('Codex stopped');
-    const owned=spawnPty(executable,[...configured.args,'--remote',endpoint,'--no-alt-screen','--sandbox','danger-full-access','--ask-for-approval','never','-C',options.cwd,prompt],{...options,...size,env});
+    const owned=spawnPty(executable,[...configured.args,...(resuming
+      ? ['resume','--remote',endpoint,'--no-alt-screen','-C',options.cwd,resuming]
+      : ['--remote',endpoint,'--no-alt-screen','--sandbox','danger-full-access','--ask-for-approval','never','-C',options.cwd,prompt])],{...options,...size,env});
     pty=owned;
     owned.onData(emit);owned.onExit(({exitCode})=>{ptyExited=true;finishFromEvent(exitCode);});
+    // A resumed thread may not announce itself again; it is ready once the app server has it loaded.
+    if(resuming)void (async()=>{
+      for(let i=0;i<80&&!stopped;i++){
+        const loaded=prop(await rpc('thread/loaded/list',{}).catch(()=>null),'data');
+        if(Array.isArray(loaded)&&loaded.includes(resuming)){identify();return;}
+        await new Promise<void>(r=>setTimeout(r,250));
+      }
+    })();
   })();
   ready.catch(()=>{if(!stopped){failed=true;emit('\r\nCodexの起動に失敗しました。新しいセッションで再試行してください。\r\n');finishFromEvent(1);}});
   let queue: Promise<void>=Promise.resolve();
   return {
     closed,
+    get conversationId(){return thread;},
     get failed(){return failed;},
     get ready(){return !stopped && !!pty;},
     write(data){if(!stopped)pty?.write(data);}, resize(cols,rows){size={cols,rows};if(!stopped)pty?.resize(cols,rows);},

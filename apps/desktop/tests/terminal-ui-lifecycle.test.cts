@@ -430,3 +430,13 @@ test('a file send that failed before anything was posted keeps the panel and say
  assert.equal(ui.element.querySelector('.attachment-chip')===null,false);
  assert.equal(ui.button('送信').disabled,false);
 });
+test('after a restart the app says how many replies came back, marks their rows and lets the notice be closed',async t=>{
+ const resumed=(id:string,label:string)=>({...replyMeta(id,'slack',label,'claude',minutesAgo(12)),resumedAt:Date.now()});
+ const state=hub({sessions:[fakeSession('s-design'),fakeSession('s-sales'),fakeSession('s-new')],replies:[resumed('s-design','#design'),resumed('s-sales','#sales'),replyMeta('s-new','slack','#new','codex',minutesAgo(1))],pending:[]});
+ const ui=await mountNative(t,state);
+ assert.equal(ui.text('.resumed-notice span'),'サーバーの再起動前の返信 2 件を続きから再開しました');
+ assert.match(ui.row('s-design').textContent??'',/#design.*Claude Code · 再開 · 12分前/);
+ assert.doesNotMatch(ui.row('s-new').textContent??'',/再開/);
+ await ui.click(instance(ui.element.querySelector('.resumed-notice button'),ui.w.HTMLButtonElement));
+ assert.equal(ui.element.querySelector('.resumed-notice'),null);
+});

@@ -1,0 +1,93 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { makeRuntime } from './fixtures/runtime.cjs';
+import type { BoundTarget, Pty, PtyExit, PtyOptions, Response, Session } from '../src/types.cjs';
+
+const target = (): BoundTarget => ({ provider: 'slack', connectionId: 'trusted-profile', workspaceId: 'T123456', accountId: 'U123456', conversationId: 'C123456', threadId: '1710000000.000001', messageId: '1710000000.000001' });
+const context = () => ({ workspaceId: 'T123456', workspaceName: 'Acme 開発', channelId: 'C123456', messageTs: '1710000000.000001', threadTs: '1710000000.000001', messages: [{ ts: '1710000000.000001', author: 'User', text: 'Reply' }], completeness: 'complete', note: '' });
+const session = (r: Response): Session => { if (r.ok && r.value && 'id' in r.value && 'generation' in r.value) return r.value; throw Error('Expected a session: ' + JSON.stringify(r)); };
+const replies = (r: Response) => { if (r.ok && r.value && 'replies' in r.value) return r.value.replies; throw Error('Expected a reply list'); };
+
+// Replies whose fake LLM reports the conversation id it was started with, like the real CLIs.
+const llm = () => {
+  const launched: { prompt: string; options: PtyOptions }[] = [];
+  const spawnReply = (prompt: string, options: PtyOptions): Pty => {
+    launched.push({ prompt, options });
+    let exit: ((event: PtyExit) => void) | undefined;
+    return { write() {}, resize() {}, onData() {}, onExit(fn) { exit = fn; }, kill() { exit?.({ exitCode: 0 }); }, conversationId: options.conversation?.id };
+  };
+  return { launched, spawnReply };
+};
+const start = async (profile: string, fake: ReturnType<typeof llm>) =>
+  makeRuntime({ profile, now: () => 1_000_000, spawnReply: fake.spawnReply, resolveCapture: async () => ({ target: target() }) });
+
+test('a reply running when the service stops comes back in the same conversation on the next start', async t => {
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'reply-resume-'));
+  t.after(() => fs.rmSync(profile, { recursive: true, force: true }));
+  const first = llm();
+  const before = await start(profile, first);
+  const started = session(await before.command('a', 'reply-start', { requestId: randomUUID(), issuedAt: 1_000_000, captureId: 'c1', context: context() }, 'device'));
+  const conversation = first.launched[0]?.options.conversation;
+  assert.equal(conversation?.resume, false);
+  const token = first.launched[0]?.options.mcp?.token ?? '';
+  await before.stop();
+
+  const file = path.join(profile, 'reply-sessions.json');
+  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+  const raw = fs.readFileSync(file, 'utf8');
+  assert.ok(raw.includes(started.id));
+  assert.ok(token.length === 64 && !raw.includes(token), 'the reply credential is never saved');
+  assert.ok(!raw.includes('Reply"') && !raw.includes('返信案'), 'the conversation text and prompt are never saved');
+
+  const second = llm();
+  const after = await start(profile, second);
+  t.after(() => after.stop());
+  const resumed = after.manager.list().find(s => s.id === started.id);
+  assert.equal(resumed?.state, 'running');
+  assert.notEqual(resumed?.generation, started.generation);
+  assert.deepEqual(second.launched[0]?.options.conversation, { id: conversation?.id, resume: true });
+  assert.equal(second.launched[0]?.prompt, '');
+  assert.ok(second.launched[0]?.options.mcp?.token, 'a fresh reply credential is issued');
+  const meta = replies(after.replyControl.list()).find(entry => entry.sessionId === started.id);
+  assert.equal(meta?.conversationLabel, 'Acme 開発');
+  assert.equal(meta?.generation, resumed?.generation);
+  assert.equal(meta?.resumedAt, 1_000_000);
+  assert.equal(after.manager.ownsReply(started.id, 'device'), true);
+
+  // A reply the person ended is not brought back.
+  assert.equal((await after.command('a', 'stop', { sessionId: started.id, generation: resumed?.generation, requestId: randomUUID() }, 'device')).ok, true);
+  await after.stop();
+  const third = llm();
+  const later = await start(profile, third);
+  t.after(() => later.stop());
+  assert.deepEqual(later.manager.list(), []);
+  assert.equal(third.launched.length, 0);
+});
+
+test('a saved reply whose folder is gone is left out and the service still starts', async t => {
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'reply-resume-'));
+  t.after(() => fs.rmSync(profile, { recursive: true, force: true }));
+  const before = await start(profile, llm());
+  session(await before.command('a', 'reply-start', { requestId: randomUUID(), issuedAt: 1_000_000, captureId: 'c1', context: context() }, 'device'));
+  await before.stop();
+  const file = path.join(profile, 'reply-sessions.json');
+  const saved = fs.readFileSync(file, 'utf8');
+  assert.match(saved, /"cwd":"[^"]+"/);
+  fs.writeFileSync(file, saved.replace(/"cwd":"[^"]+"/, '"cwd":"/nonexistent/noscratch-folder"'));
+  const after = await start(profile, llm());
+  t.after(() => after.stop());
+  assert.deepEqual(after.manager.list(), []);
+});
+
+test('an unreadable saved file does not stop the service', async t => {
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'reply-resume-'));
+  t.after(() => fs.rmSync(profile, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(profile, 'reply-sessions.json'), '{broken', { mode: 0o600 });
+  const after = await start(profile, llm());
+  t.after(() => after.stop());
+  assert.deepEqual(after.manager.list(), []);
+});

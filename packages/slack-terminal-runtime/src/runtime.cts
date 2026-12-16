@@ -9,6 +9,7 @@ import { createReplyBindings, type ReplyBindings } from './reply-bindings.cjs';
 import { createReplyDirectory } from './reply-directory.cjs';
 import { createReplyControl, type ReplyControl } from './reply-control.cjs';
 import { createPendingSends } from './pending-sends.cjs';
+import { createReplySessionStore, restoreReplies, savedReplies } from './reply-sessions.cjs';
 import { createAttachments } from './attachments.cjs';
 import { randomUUID } from 'node:crypto';
 import type { DispatchCall, DispatchResult } from './provider-dispatch.cjs';
@@ -134,6 +135,16 @@ export async function createRuntime({
     if (!connectable(providers)) throw Object.assign(Error('Browser not ready'), {code:'NOT_READY'});
     return createBoundProvider({supervisor:providers}).focusTab(tab);
   } });
+  // Running replies are saved as they change and resumed by the next service. Saving starts only
+  // after the saved ones were resumed, and stops before shutdown so stopping never forgets them.
+  const store = createReplySessionStore({ profile });
+  let saving = false;
+  const save = () => {
+    if (!saving) return;
+    try { store.save(savedReplies({ restorable: base.restorable(), metas: directory.list(), pending: id => pending.saved(id) })); }
+    catch (error) { console.error('[noscratch-runtime] Cannot save replies', error instanceof Error ? error.message : String(error)); }
+  };
+  manager.subscribe(event => { if (event.type !== 'output' && event.type !== 'reset') save(); });
   const server = createTerminalServer({ manager, userData: profile, staticRoot, now, management, extensionBridge, replyControl, handleMcp:(req,res)=>{if(gateway)return gateway.handleHttp(req,res);res.writeHead(503);res.end();} });
   let sweep: ReturnType<typeof setInterval> | null | undefined,
     providers: ProviderSupervisor | null | undefined,
@@ -168,10 +179,19 @@ export async function createRuntime({
         if (!endpoint) throw Error('Browser listener unavailable');
         mcpEndpoint=gateway?endpoint.replace('ws:','http:').replace('/terminal','/mcp'):null;
         if (stopping) throw Error('STOPPED');
+        // The MCP endpoint exists now, so resumed replies get their own reply credential.
+        if (gateway && !saving) {
+          await restoreReplies({ saved: store.load(), manager, bindings: replyBindings, pending, directory, now });
+          if (stopping) throw Error('STOPPED');
+          saving = true;
+          save();
+        }
         if (!sweep) {
           const timer = setInterval(() => {
             void Promise.resolve()
               .then(() => manager.reapIdle(now()))
+              // A Codex thread id and a rebound tab are learned without an event.
+              .then(() => save())
               .catch((error: unknown) => {
                 const diagnostic: SweepDiagnostic = {
                   code: 'IDLE_SWEEP_FAILED',
@@ -214,6 +234,7 @@ export async function createRuntime({
     stop() {
       if (stopPromise) return stopPromise;
       stopping = true;
+      saving = false;
       const stopped = (async () => {
         clearInterval(sweep ?? undefined);
         sweep = null;

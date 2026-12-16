@@ -3,7 +3,7 @@
 // finished and recorded by the operation ledger, never replaced or dropped.
 // Files ride along only on services that can send them (Slack for now); their bytes
 // are read when 送信 is pressed and only if they still match what the user saw.
-import { sendLimit, type DispatchCall, type DispatchResult } from './provider-dispatch.cjs';
+import { sendLimit, type DispatchBinding, type DispatchCall, type DispatchResult } from './provider-dispatch.cjs';
 import { ATTACHMENT_MAX_BYTES, ATTACHMENT_MAX_FILES, attachmentsSupported, type Attachments, type PendingAttachment } from './attachments.cjs';
 import type { AttachmentView, ManagementEvent, PendingSend } from './types.cjs';
 export type PendingSendsOptions = {
@@ -12,6 +12,11 @@ export type PendingSendsOptions = {
   now: () => number;
   newId: () => string;
   attachments: Attachments;
+};
+// A waiting send as it is kept across a service restart: the text, and each file by path and digest (never its bytes).
+export type SavedPending = {
+  sendId: string; provider: PendingSend['provider']; toolName: string; text: string; createdAt: number;
+  attempt: number; operationId?: string; files: PendingAttachment[];
 };
 export type AttachResult = { ok: true } | { ok: false; code: string };
 export type PendingSends = {
@@ -23,6 +28,9 @@ export type PendingSends = {
   cancel(sessionId: string, sendId: string): boolean;
   discard(sessionId: string): void;
   list(): PendingSend[];
+  // The waiting send to keep for a restart (none while one is being sent), and putting it back afterwards.
+  saved(sessionId: string): SavedPending | null;
+  restore(binding: DispatchBinding, saved: SavedPending): PendingSend;
 };
 // The tool that sends files, per service (see attachmentsSupported).
 const fileTools: Partial<Record<PendingSend['provider'], string>> = { slack: 'slack__send_files' };
@@ -148,5 +156,27 @@ export function createPendingSends({ dispatch, emit, now, newId, attachments }: 
       if (entries.get(sessionId)?.send.state === 'waiting') drop(sessionId);
     },
     list: () => [...entries.values()].map(entry => entry.send),
+    saved(sessionId) {
+      const entry = entries.get(sessionId);
+      if (!entry || entry.send.state !== 'waiting') return null;
+      const { sendId, provider, toolName, text, createdAt } = entry.send;
+      return {
+        sendId, provider, toolName, text, createdAt, attempt: entry.attempt, files: entry.files,
+        ...(typeof entry.call.operationId === 'string' ? { operationId: entry.call.operationId } : {}),
+      };
+    },
+    restore(binding, saved) {
+      const supported = attachmentsSupported(saved.provider);
+      const files = supported ? saved.files : [];
+      const send: PendingSend = {
+        sendId: saved.sendId, sessionId: binding.sessionId, provider: saved.provider, toolName: saved.toolName, text: saved.text,
+        maxLength: sendLimit(saved.provider), state: 'waiting', createdAt: saved.createdAt, attachments: files.map(show),
+        maxAttachments: supported ? ATTACHMENT_MAX_FILES : 0, maxAttachmentBytes: supported ? ATTACHMENT_MAX_BYTES : 0,
+      };
+      const call: DispatchCall = { binding, toolName: saved.toolName, arguments: { text: saved.text }, ...(saved.operationId ? { operationId: saved.operationId } : {}) };
+      entries.set(binding.sessionId, { send, call, files, attempt: saved.attempt });
+      publish(binding.sessionId, send);
+      return send;
+    },
   };
 }

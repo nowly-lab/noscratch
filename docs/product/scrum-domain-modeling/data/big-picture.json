@@ -1672,15 +1672,22 @@
       "id": "update-event",
       "type": "event",
       "domain": "update",
-      "text": "更新準備を開始または実行中作業のため延期した",
+      "text": "更新準備を開始または応答中・送信中の作業のため延期した",
       "evidence": [
         {
           "path": "apps/desktop/terminal/updater.cts",
           "symbol": "createNativeUpdater",
           "role": "rule"
+        },
+        {
+          "path": "packages/slack-terminal-runtime/src/sessions.cts",
+          "symbol": "prepareUpdate",
+          "role": "rule"
         }
       ],
-      "phase": "update"
+      "phase": "update",
+      "note": "返信があっても、どの LLM も応答を書いておらず（Claude は 60 秒出力がない）、送信中でなければ更新する。返信は保存され、更新後に続きから再開する。",
+      "changed": true
     },
     {
       "id": "update-aggregate",
@@ -3237,8 +3244,7 @@
           "symbol": "reusableService",
           "role": "rule"
         }
-      ],
-      "changed": true
+      ]
     },
     {
       "id": "npx-dev-command",
@@ -3530,6 +3536,146 @@
           "role": "contract"
         }
       ]
+    },
+    {
+      "id": "resume-save-policy",
+      "type": "policy",
+      "domain": "session",
+      "text": "返信を始めた・送信待ちが変わった・タブを付け替えたら",
+      "note": "返信ごとに LLM の会話 ID（Claude のセッション ID、Codex のスレッド ID）・返信先・作業フォルダー・送信待ちの本文と添付の場所をプロファイルの reply-sessions.json（0600）に保存する。添付の中身と認証トークンは保存しない。終了・回収・LLM の自己終了で消す。サービスの停止では消さない。",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/reply-sessions.cts",
+          "symbol": "createReplySessionStore",
+          "role": "rule"
+        }
+      ],
+      "changed": true,
+      "execution": "sync"
+    },
+    {
+      "id": "resume-actor",
+      "type": "actor",
+      "domain": "session",
+      "text": "共有サービス（起動時）",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/reply-sessions.cts",
+          "symbol": "restoreReplies",
+          "role": "rule"
+        }
+      ],
+      "changed": true
+    },
+    {
+      "id": "resume-command",
+      "type": "command",
+      "domain": "session",
+      "text": "保存した返信を続きから再開する",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/reply-sessions.cts",
+          "symbol": "restoreReplies",
+          "role": "rule"
+        }
+      ],
+      "changed": true
+    },
+    {
+      "id": "resume-aggregate",
+      "type": "aggregate",
+      "domain": "session",
+      "text": "保存した返信",
+      "invariants": [
+        "同じセッション ID・返信先・本人のまま、新しい世代で起動する",
+        "Claude は --resume、Codex は codex resume で同じ会話に戻る",
+        "返信先の認証は保存した返信先で発行し直し、送信時にタブで照合する"
+      ],
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/reply-sessions.cts",
+          "symbol": "restoreReplies",
+          "role": "rule"
+        }
+      ],
+      "changed": true
+    },
+    {
+      "id": "resume-event",
+      "type": "event",
+      "domain": "session",
+      "text": "前回の返信を同じ会話の LLM で再開した",
+      "phase": "independent",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/reply-sessions.cts",
+          "symbol": "restoreReplies",
+          "role": "rule"
+        }
+      ],
+      "changed": true
+    },
+    {
+      "id": "resume-view",
+      "type": "readModel",
+      "domain": "session",
+      "text": "Mac アプリの一覧（「再開」）と「続きから再開しました」の帯",
+      "evidence": [
+        {
+          "path": "apps/desktop/terminal/App.tsx",
+          "symbol": "resumedNotice",
+          "role": "ui"
+        }
+      ],
+      "changed": true
+    },
+    {
+      "id": "resume-hotspot",
+      "type": "hotspot",
+      "domain": "session",
+      "text": "応答の途中で止まった返信は、LLM が保存した最後の発言から続く",
+      "attach": {
+        "to": "resume-command",
+        "pos": "below"
+      },
+      "note": "LLM の会話ファイルが消えている・CLI が変わったなどで再開できない返信は終了として一覧に残り、利用者が閉じる。",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/reply-sessions.cts",
+          "symbol": "restoreReplies",
+          "role": "rule"
+        }
+      ],
+      "changed": true
+    },
+    {
+      "id": "save-command",
+      "type": "command",
+      "domain": "session",
+      "text": "返信を保存する",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/reply-sessions.cts",
+          "symbol": "createReplySessionStore",
+          "role": "rule"
+        }
+      ],
+      "changed": true
+    },
+    {
+      "id": "save-event",
+      "type": "event",
+      "domain": "session",
+      "text": "返信をプロファイルに保存した",
+      "phase": "independent",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/reply-sessions.cts",
+          "symbol": "createReplySessionStore",
+          "role": "rule"
+        }
+      ],
+      "changed": true
     }
   ],
   "edges": [
@@ -4561,6 +4707,61 @@
     {
       "from": "attach-event",
       "to": "send-command",
+      "kind": "flow"
+    },
+    {
+      "from": "start-event",
+      "to": "resume-save-policy",
+      "kind": "flow"
+    },
+    {
+      "from": "pending-event",
+      "to": "resume-save-policy",
+      "kind": "flow"
+    },
+    {
+      "from": "rebind-event",
+      "to": "resume-save-policy",
+      "kind": "flow"
+    },
+    {
+      "from": "resume-actor",
+      "to": "resume-command",
+      "kind": "flow"
+    },
+    {
+      "from": "resume-command",
+      "to": "resume-aggregate",
+      "kind": "flow"
+    },
+    {
+      "from": "resume-aggregate",
+      "to": "resume-event",
+      "kind": "flow"
+    },
+    {
+      "from": "resume-save-policy",
+      "to": "save-command",
+      "kind": "flow"
+    },
+    {
+      "from": "save-command",
+      "to": "resume-aggregate",
+      "kind": "flow"
+    },
+    {
+      "from": "resume-aggregate",
+      "to": "save-event",
+      "kind": "flow"
+    },
+    {
+      "from": "resume-event",
+      "to": "resume-view",
+      "kind": "result"
+    },
+    {
+      "from": "resume-view",
+      "to": "control-actor",
       "kind": "flow"
     }
   ],

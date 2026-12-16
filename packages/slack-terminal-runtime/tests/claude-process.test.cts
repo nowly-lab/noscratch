@@ -7,3 +7,18 @@ const baseOptions:PtyOptions={cwd:'/tmp',env:{HOME:'/tmp',PATH:'/usr/bin'},cols:
 test('Claude TUI uses only private bound MCP and disables inherited tools/settings/hooks',async()=>{let launched:{file:string;args:string[];opts:PtyOptions}|undefined,exit:((event:PtyExit)=>void)|undefined;const child:Pty={write(){},resize(){},kill(){exit?.({exitCode:0});},onData(){return {dispose(){}};},onExit(fn){exit=fn;return {dispose(){}};}};const p=spawnClaudeProcess('fixture prompt',{claudePath:'/fixture/claude',cwd:'/tmp',env:{HOME:'/tmp',PATH:'/usr/bin'},cols:80,rows:24,name:'xterm',mcp:{endpoint:'http://127.0.0.1:123/mcp',token:'fixture-secret'}},(file,args,opts)=>{launched={file,args,opts};return child;});
  assert.ok(launched);assert.equal(launched.file,'/fixture/claude');assert(launched.args.includes('--strict-mcp-config'));assert.equal(launched.args[launched.args.indexOf('--tools')+1],'Read,Glob,Grep');assert.equal(launched.args[launched.args.indexOf('--setting-sources')+1],'');assert.equal(Settings.parse(JSON.parse(launched.args[launched.args.indexOf('--settings')+1])).disableAllHooks,true);assert(!JSON.stringify(launched.args).includes('fixture-secret'));const file=launched.args[launched.args.indexOf('--mcp-config')+1];assert.equal(fs.statSync(file).mode&0o777,0o600);const cfg=McpConfig.parse(JSON.parse(fs.readFileSync(file,'utf8')));assert.deepEqual(Object.keys(cfg.mcpServers),['noscratch']);assert.equal(cfg.mcpServers.noscratch?.headers?.Authorization,'Bearer fixture-secret');assert.equal(p.ready,true);p.kill();await p.closed;assert.equal(fs.existsSync(file),false);});
 test('Claude rejects nonlocal/unbound MCP config before creating any child',()=>{for(const mcp of [undefined,{endpoint:'https://external.invalid/mcp',token:'x'}])assert.throws(()=>spawnClaudeProcess('x',{...baseOptions,mcp},()=>assert.fail('spawned')));});
+const mcp={endpoint:'http://127.0.0.1:123/mcp',token:'fixture-secret'};
+const launch=(prompt:string,conversation?:PtyOptions['conversation'])=>{let args:string[]=[];const child:Pty={write(){},resize(){},kill(){},onData(){return {dispose(){}};},onExit(){return {dispose(){}};}};const p=spawnClaudeProcess(prompt,{...baseOptions,claudePath:'/fixture/claude',mcp,...(conversation?{conversation}:{})},(_file,a)=>{args=a;return child;});return {p,args};};
+test('a new Claude reply runs under a chosen session id and keeps its prompt',()=>{
+ const {p,args}=launch('fixture prompt',{id:'2f1f8f86-5b0f-4b55-9f43-6b9f1a0d1c11',resume:false});
+ assert.equal(args[args.indexOf('--session-id')+1],'2f1f8f86-5b0f-4b55-9f43-6b9f1a0d1c11');assert(!args.includes('--resume'));
+ assert.equal(args.at(-1),'fixture prompt');assert.equal(args.at(-2),'--');assert.equal(p.conversationId,'2f1f8f86-5b0f-4b55-9f43-6b9f1a0d1c11');
+});
+test('a Claude reply without a chosen id still gets one, so it can be resumed',()=>{
+ const {p,args}=launch('fixture prompt');assert.match(p.conversationId,/^[0-9a-f-]{36}$/);assert.equal(args[args.indexOf('--session-id')+1],p.conversationId);
+});
+test('a resumed Claude reply continues the same session and sends no prompt again',()=>{
+ const {p,args}=launch('',{id:'2f1f8f86-5b0f-4b55-9f43-6b9f1a0d1c11',resume:true});
+ assert.equal(args[args.indexOf('--resume')+1],'2f1f8f86-5b0f-4b55-9f43-6b9f1a0d1c11');assert(!args.includes('--session-id'));assert(!args.includes('--'));
+ assert(args.includes('--strict-mcp-config'));assert.equal(p.conversationId,'2f1f8f86-5b0f-4b55-9f43-6b9f1a0d1c11');
+});

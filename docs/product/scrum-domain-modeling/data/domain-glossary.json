@@ -699,6 +699,27 @@
         "attach-event",
         "attach-hotspot"
       ]
+    },
+    {
+      "term": "返信の再開",
+      "meaning": "サービスの停止（npx の停止・アプリの更新・Mac の再起動）で止まった返信を、次の起動時に同じ返信先・同じ LLM の会話で起動し直すこと。利用者が終了した返信・回収された返信・LLM が自分で終わった返信は再開しない。",
+      "code": [
+        "restoreReplies",
+        "createReplySessionStore",
+        "Conversation"
+      ],
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/reply-sessions.cts",
+          "symbol": "restoreReplies",
+          "role": "rule"
+        }
+      ],
+      "nodes": [
+        "resume-command",
+        "resume-aggregate"
+      ],
+      "changed": true
     }
   ]
 }

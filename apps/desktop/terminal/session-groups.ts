@@ -44,3 +44,16 @@ export function relativeAge(startedAt: number, now: number): string {
 // "#design · Acme 開発"; the workspace is omitted when it is the label itself.
 export const replyName = (meta: ReplyMeta): string =>
   meta.workspaceName && meta.workspaceName !== meta.conversationLabel ? `${meta.conversationLabel} · ${meta.workspaceName}` : meta.conversationLabel;
+
+// The row's second line: LLM, whether it came back after a restart, and its age (or that it ended).
+export function rowDetail(session: Session, meta: ReplyMeta | null, now: number): string {
+  if (!meta) return session.state === "exited" ? "終了" : "実行中";
+  if (session.state === "exited") return `${llmName(meta.llm)} · 終了`;
+  return [llmName(meta.llm), meta.resumedAt === undefined ? null : "再開", relativeAge(meta.startedAt, now)].filter(Boolean).join(" · ");
+}
+
+// Shown above the terminal after a restart brought replies back; null when none did.
+export function resumedNotice(sessions: Session[], replies: ReplyMeta[]): string | null {
+  const count = replies.filter(meta => meta.resumedAt !== undefined && sessions.some(s => s.id === meta.sessionId && s.generation === meta.generation)).length;
+  return count ? `サーバーの再起動前の返信 ${count} 件を続きから再開しました` : null;
+}

@@ -45,3 +45,20 @@ test('sessions without reply meta go to その他', () => {
   assert.equal(groups.find(g => g.id === 'slack')?.count, 0, 'a meta from an older generation does not claim the session');
   assert.equal(groups.find(g => g.id === 'gmail')?.count, 1);
 });
+
+const rowDetail = member(loadModule(path.resolve(__dirname, '../terminal/session-groups.ts')), 'rowDetail');
+const resumedNotice = member(loadModule(path.resolve(__dirname, '../terminal/session-groups.ts')), 'resumedNotice');
+const MINUTE = 60_000;
+test('a resumed reply says so in its row', () => {
+  const now = 100 * MINUTE;
+  assert.equal(rowDetail(session('a'), { ...meta('a', 'slack', now - 12 * MINUTE), llm: 'claude', resumedAt: now - MINUTE }, now), 'Claude Code · 再開 · 12分前');
+  assert.equal(rowDetail(session('a'), meta('a', 'slack', now - 12 * MINUTE), now), 'Codex · 12分前');
+  assert.equal(rowDetail({ ...session('a'), state: 'exited' }, { ...meta('a', 'slack', 0), resumedAt: 1 }, now), 'Codex · 終了');
+  assert.equal(rowDetail(session('a'), null, now), '実行中');
+});
+test('the notice counts the replies that came back after the restart', () => {
+  const sessions = [session('a'), session('b'), session('c')];
+  assert.equal(resumedNotice(sessions, [{ ...meta('a', 'slack', 1), resumedAt: 5 }, { ...meta('b', 'gmail', 1), resumedAt: 5 }, meta('c', 'slack', 1)]), 'サーバーの再起動前の返信 2 件を続きから再開しました');
+  assert.equal(resumedNotice(sessions, [meta('a', 'slack', 1)]), null);
+  assert.equal(resumedNotice([session('a', 'g2')], [{ ...meta('a', 'slack', 1, 'g1'), resumedAt: 5 }]), null, 'a meta from another generation does not count');
+});

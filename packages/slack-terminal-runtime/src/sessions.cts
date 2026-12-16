@@ -12,12 +12,20 @@ import { equalTarget } from './reply-bindings.cjs';
 import { spawnClaudeProcess } from './claude-process.cjs';
 import { errorCode, errorMessage } from './errors.cjs';
 import type {
-  Activity, BoundTarget as BoundTargetValue, Command as CommandValue, Disposable, Failure, McpCredential, Pty,
+  Activity, BoundTarget as BoundTargetValue, Command as CommandValue, Conversation, Disposable, Failure, Llm, McpCredential, Pty,
   ReplyRole, Response as ResponseValue, RuntimeDiagnostic, Session, SpawnPty, SpawnReply, TeardownPhase, TerminalEvent,
 } from './types.cjs';
 export type SessionBinding = Readonly<{ sessionId: string; target: Readonly<BoundTargetValue>; credentialRef: string; tabId?: number }>;
 export type BindingInput = { target: BoundTargetValue; credentialRef: string; tabId?: number };
 export type ReplyCredential = { mcp: McpCredential; dispose(): void };
+// What a reply needs to start again in the same conversation after the service restarts.
+export type RestorableReply = {
+  sessionId: string; title: string; cwd: string; llm: Llm; roles: ReplyRole[]; conversationId: string;
+  target: Readonly<BoundTargetValue>; tabId: number; principal: string;
+};
+export type RestoreRequest = { sessionId: string; conversation: Conversation };
+// A reply whose LLM printed nothing for this long is taken as not writing an answer (Claude reports no turns).
+export const QUIET_MS = 60_000;
 export type UpdateAdmission = { status: 'busy'; code: 'BUSY' } | { status: 'ready' };
 export type SessionManagerOptions = {
   spawn: SpawnPty;
@@ -46,6 +54,8 @@ type LiveSession = Session & {
   binding: SessionBinding | null;
   replyRoles: ReplyRole[];
   replyPrincipal: string | null;
+  llm: Llm | null;
+  lastOutputAt: number;
   pty: Pty;
 };
 type CleanupStep = { phase: TeardownPhase; retry: boolean; run: () => void | Promise<void> };
@@ -143,7 +153,7 @@ export function createSessionManager({ spawn, shell, cwd, replayLimit = 256 * 10
       catch (error) { reportFailure(entry, 'notification', error); }
     }
   };
-  async function execute(clientId: string, raw: unknown, principal: string, epoch: number, binding?: BindingInput): Promise<ResponseValue> {
+  async function execute(clientId: string, raw: unknown, principal: string, epoch: number, binding?: BindingInput, restore?: RestoreRequest): Promise<ResponseValue> {
     const parsed = Command.safeParse(raw);
     if (!parsed.success) return fail("INVALID_REQUEST", "Invalid terminal command");
     const c = parsed.data;
@@ -167,6 +177,7 @@ export function createSessionManager({ spawn, shell, cwd, replayLimit = 256 * 10
         return { ok: true, value: { appId, sessions: [...sessions.values()].map(view) } };
       if (c.op === "create") {
         if (sessions.size + pendingCleanup.size >= maxSessions) return fail("LIMIT", "Session limit reached");
+        if (restore && (sessions.has(restore.sessionId) || pendingCleanup.has(restore.sessionId))) return fail("CONFLICT", "Session already exists");
         let directory;
         try {
           directory = realpathSync(c.cwd || cwd);
@@ -182,7 +193,11 @@ export function createSessionManager({ spawn, shell, cwd, replayLimit = 256 * 10
         });
         const serializer = new SerializeAddon();
         terminal.loadAddon(serializer);
-        const id = randomUUID(), generation = randomUUID(), createdAt = now();
+        const id = restore?.sessionId ?? randomUUID(), generation = randomUUID(), createdAt = now();
+        // A reply resumes its own conversation; a new Claude reply picks the id it can be resumed with later.
+        const replying = !!c.codexPrompt || !!restore;
+        const llm: Llm | null = replying ? c.replyLlm || 'codex' : null;
+        const conversation: Conversation | undefined = restore?.conversation ?? (replying && llm === 'claude' ? { id: randomUUID(), resume: false } : undefined);
         const replyRoles = c.replyRoles||defaultPreferences().roles.filter(r=>r.selected);
         const disposables: (Disposable | void)[] = [];
         let replyCredential: ReplyCredential | undefined, sessionBinding: SessionBinding | null = null, pty: Pty;
@@ -192,10 +207,11 @@ export function createSessionManager({ spawn, shell, cwd, replayLimit = 256 * 10
             replyCredential = prepareReply?.({...sessionBinding,principal});
             if (replyCredential?.dispose) disposables.push(replyCredential);
           }
-          const prompt = c.codexPrompt;
-          const launch: SpawnPty = prompt && spawnReply ? (_file, _args, options) => spawnReply(prompt, options) : prompt && c.replyLlm==="claude" ? (_file,_args,options)=>spawnClaudeProcess(prompt,options,spawn) : spawn;
-          pty = launch(prompt ? codex : shell, prompt ? ["--no-alt-screen", "--no-daemon", "--sandbox", "danger-full-access", "--ask-for-approval", "never", "-C", directory, prompt] : [], {
+          const prompt = c.codexPrompt ?? '';
+          const launch: SpawnPty = replying && spawnReply ? (_file, _args, options) => spawnReply(prompt, options) : replying && c.replyLlm==="claude" ? (_file,_args,options)=>spawnClaudeProcess(prompt,options,spawn) : spawn;
+          pty = launch(replying ? codex : shell, replying ? ["--no-alt-screen", "--no-daemon", "--sandbox", "danger-full-access", "--ask-for-approval", "never", "-C", directory, prompt] : [], {
             ...(replyCredential ? {mcp:replyCredential.mcp} : {}),
+            ...(conversation ? {conversation} : {}),
             llm:c.replyLlm||"codex",
             name: "xterm-256color",
             cols: 100,
@@ -236,9 +252,10 @@ export function createSessionManager({ spawn, shell, cwd, replayLimit = 256 * 10
           frame: createOutputFramer(),
           queuedBytes: 0,
           removed: false, disposables,
-          activity: createActivity(createdAt, !c.codexPrompt),
+          activity: createActivity(createdAt, !replying),
           binding: sessionBinding,replyRoles,
           replyPrincipal: binding ? principal : null,
+          llm, lastOutputAt: createdAt,
           pty,
         };
         {
@@ -259,6 +276,7 @@ export function createSessionManager({ spawn, shell, cwd, replayLimit = 256 * 10
           s.disposables.push(installColorQueries(terminal, reply));
           s.disposables.push(s.pty.onData((chunk) => {
             if (s.removed || closing) return;
+            s.lastOutputAt = now();
             let data: string;
             try {
               if (!s.frame) throw TypeError("Output framer released");
@@ -415,7 +433,12 @@ export function createSessionManager({ spawn, shell, cwd, replayLimit = 256 * 10
     prepareUpdate(): Promise<UpdateAdmission> {
       return serialize((): UpdateAdmission => {
         if (closing) return {status:'busy',code:'BUSY'};
-        if (sessions.size || pendingCleanup.size || preparing) return {status:'busy',code:'BUSY'};
+        if (pendingCleanup.size || preparing) return {status:'busy',code:'BUSY'};
+        // Replies are saved and resume after the update, so only one that is writing (or cannot resume) holds it.
+        const atMs = now();
+        const holds = (s: LiveSession): boolean => s.state === 'running' && (!s.binding || !s.llm || !s.pty.conversationId ||
+          s.activity.turns > 0 || s.activity.tools > 0 || atMs - s.lastOutputAt < QUIET_MS);
+        if ([...sessions.values()].some(holds)) return {status:'busy',code:'BUSY'};
         updating = true;
         return {status:'ready'};
       });
@@ -437,6 +460,14 @@ export function createSessionManager({ spawn, shell, cwd, replayLimit = 256 * 10
       });
     },
     diagnostics(): RuntimeDiagnostic[] { return [...diagnosticRecords.values()].map(diagnostic => diagnostic.code === 'TEARDOWN_FAILED' ? {...diagnostic,pending:pendingCleanup.has(diagnostic.sessionId)} : diagnostic); },
+    // Running replies that can start again in the same conversation (see RestorableReply).
+    restorable(): RestorableReply[] {
+      return [...sessions.values()].flatMap((s): RestorableReply[] => {
+        const conversationId = s.pty.conversationId, binding = s.binding;
+        if (s.state !== 'running' || !binding || binding.tabId === undefined || !s.replyPrincipal || !s.llm || !conversationId) return [];
+        return [{ sessionId: s.id, title: s.title, cwd: s.cwd, llm: s.llm, roles: s.replyRoles, conversationId, target: binding.target, tabId: binding.tabId, principal: s.replyPrincipal }];
+      });
+    },
     replyBinding(sessionId: string): SessionBinding | null { return sessions.get(sessionId)?.binding || null; },
     // The tab the reply is bound to now (rebinding moves it) and the browser profile that owns it.
     replyTab(sessionId: string): { tabId: number; connectionId: string } | null {
@@ -458,7 +489,7 @@ export function createSessionManager({ spawn, shell, cwd, replayLimit = 256 * 10
       s.binding = Object.freeze({ ...s.binding, tabId: toTabId });
       return view(s);
     },
-    createReplySession(clientId: string, command: CommandValue, binding: BindingInput, principal: string = clientId): Promise<ResponseValue> {
+    createReplySession(clientId: string, command: CommandValue, binding: BindingInput, principal: string = clientId, restore?: RestoreRequest): Promise<ResponseValue> {
       const target = Object.freeze(BoundTarget.parse(binding.target));
       if (typeof binding.credentialRef !== 'string' || !binding.credentialRef) throw Error('Invalid binding credential');
       const epoch = epochs.get(clientId) || 0;
@@ -466,12 +497,12 @@ export function createSessionManager({ spawn, shell, cwd, replayLimit = 256 * 10
         if (epoch !== (epochs.get(clientId) || 0)) return fail('DISCONNECTED', 'Connection is no longer active');
         const parsed = Command.safeParse(command);
         if (!parsed.success || parsed.data.op !== 'create') return fail('INVALID_REQUEST', 'Invalid command');
-        if (parsed.data.appId === appId && binding.tabId !== undefined && Number.isSafeInteger(binding.tabId) && binding.tabId > 0) {
+        if (!restore && parsed.data.appId === appId && binding.tabId !== undefined && Number.isSafeInteger(binding.tabId) && binding.tabId > 0) {
           const existing = [...sessions.values()].find(s => s.state === 'running' && !s.pty.failed &&
             s.replyPrincipal === principal && s.binding?.tabId === binding.tabId && equalTarget(s.binding?.target, target));
           if (existing) return {ok:true,value:view(existing)};
         }
-        return execute(clientId, command, principal, epoch, {target, credentialRef: binding.credentialRef, tabId: binding.tabId});
+        return execute(clientId, command, principal, epoch, {target, credentialRef: binding.credentialRef, tabId: binding.tabId}, restore);
       });
     },
     replyFailed(sessionId: string): boolean { return sessions.get(sessionId)?.pty.failed === true; },

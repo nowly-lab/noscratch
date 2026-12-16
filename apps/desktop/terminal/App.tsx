@@ -6,7 +6,7 @@ import { createTransport } from "./transport";
 import {TerminalPane} from "./TerminalPane";
 import { SessionSidebar } from "./SessionSidebar";
 import { SendBar, sendResultMessage } from "./SendBar";
-import { groupSessions, llmName } from "./session-groups";
+import { groupSessions, llmName, resumedNotice } from "./session-groups";
 import type { Command, PendingSend, ReplyMeta, Session, Transport } from "./types";
 import "./styles.css";
 const message = (e: object | string) => (e instanceof Error ? e.message : String(e)).replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '').replace(/共有ランタイム/g,'Noscratch');
@@ -43,7 +43,9 @@ export function TerminalApp() {
     [error, setError] = useState(""),
     [cwd, setCwd] = useState(""),
     [busy, setBusy] = useState(false),
-    [now, setNow] = useState(() => Date.now());
+    [now, setNow] = useState(() => Date.now()),
+    // The service instance whose 「再開しました」 notice the person closed.
+    [noticeClosed, setNoticeClosed] = useState("");
   // Provider per send, kept after the pending send is dropped so its result reads right.
   const sendProviders = useRef(new Map<string, PendingSend["provider"]>());
   const remember = (sends: PendingSend[]) => { for (const send of sends) sendProviders.current.set(send.sendId, send.provider); };
@@ -55,6 +57,8 @@ export function TerminalApp() {
   const lastResult = active ? results[active.id] : undefined;
   const activeResult = lastResult && (!activeSend || activeSend.sendId === lastResult.sendId) ? lastResult.text : null;
   const pendingIds = useMemo(() => new Set(Object.keys(pending)), [pending]);
+  const notice = useMemo(() => resumedNotice(sessions, replies), [sessions, replies]);
+  const serviceId = transport?.identity.appId ?? "";
   async function run(command: Command) {
     if (!transport) throw Error("接続待ちです");
     const response = await transport.request(command);
@@ -231,6 +235,12 @@ export function TerminalApp() {
             </div>
           )}
         </header>
+        {notice && noticeClosed !== serviceId && (
+          <div role="status" className="resumed-notice">
+            <span>{notice}</span>
+            <button onClick={() => setNoticeClosed(serviceId)}>閉じる</button>
+          </div>
+        )}
         {local && <NativeUpdates bridge={local} />}
         {["stopped", "upgrade-required", "auth-failed"].includes(connection) && (
           <div role="status" className="error">

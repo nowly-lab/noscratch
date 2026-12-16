@@ -52,6 +52,7 @@ export const ReplyMeta: z.ZodType<ReplyMetaValue> = z.strictObject({
   sessionId: id, generation: id, provider: replyProvider,
   workspaceName: z.string().max(200), conversationLabel: z.string().max(200),
   llm: z.enum(["claude", "codex"]), startedAt: z.number(), xMode: z.enum(["reply", "quote", "post"]).optional(),
+  resumedAt: z.number().optional(),
 });
 export const PendingSend: z.ZodType<PendingSendValue> = z.strictObject({
   sendId: id, sessionId: id, provider: replyProvider, toolName: z.string().min(1).max(128),
