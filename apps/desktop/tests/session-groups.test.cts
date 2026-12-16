@@ -61,4 +61,5 @@ test('the notice counts the replies that came back after the restart', () => {
   assert.equal(resumedNotice(sessions, [{ ...meta('a', 'slack', 1), resumedAt: 5 }, { ...meta('b', 'gmail', 1), resumedAt: 5 }, meta('c', 'slack', 1)]), 'サーバーの再起動前の返信 2 件を続きから再開しました');
   assert.equal(resumedNotice(sessions, [meta('a', 'slack', 1)]), null);
   assert.equal(resumedNotice([session('a', 'g2')], [{ ...meta('a', 'slack', 1, 'g1'), resumedAt: 5 }]), null, 'a meta from another generation does not count');
+  assert.equal(resumedNotice([{ ...session('a'), state: 'exited' }], [{ ...meta('a', 'slack', 1), resumedAt: 5 }]), null, 'a resume that ended at once (its conversation was gone) does not count');
 });

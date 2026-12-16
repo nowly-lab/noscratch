@@ -12,11 +12,13 @@ export type PendingSendsOptions = {
   now: () => number;
   newId: () => string;
   attachments: Attachments;
+  // Holds off a service update from 送信 until the send settled; throws while an update is pending.
+  beginWork?: () => () => void;
 };
 // A waiting send as it is kept across a service restart: the text, and each file by path and digest (never its bytes).
 export type SavedPending = {
   sendId: string; provider: PendingSend['provider']; toolName: string; text: string; createdAt: number;
-  attempt: number; operationId?: string; files: PendingAttachment[];
+  attempt: number; files: PendingAttachment[];
 };
 export type AttachResult = { ok: true } | { ok: false; code: string };
 export type PendingSends = {
@@ -42,7 +44,7 @@ const operationFor = (entry: Entry) => (entry.attempt ? `${entry.send.sendId}-r$
 const show = ({ sha256: _digest, ...visible }: PendingAttachment): AttachmentView => visible;
 const failure = (code: string): { ok: false; code: string } => ({ ok: false, code });
 const refusal = (error: unknown): string => `ATTACHMENT_${error instanceof Error ? error.message : 'NOT_FOUND'}`;
-export function createPendingSends({ dispatch, emit, now, newId, attachments }: PendingSendsOptions): PendingSends {
+export function createPendingSends({ dispatch, emit, now, newId, attachments, beginWork = () => () => {} }: PendingSendsOptions): PendingSends {
   const entries = new Map<string, Entry>();
   const publish = (sessionId: string, send: PendingSend | null) => emit({ type: 'pending-send', sessionId, send });
   const drop = (sessionId: string) => {
@@ -59,6 +61,46 @@ export function createPendingSends({ dispatch, emit, now, newId, attachments }: 
     if (!entry || entry.send.sendId !== sendId) return failure('NOT_FOUND');
     if (entry.send.state === 'sending') return failure('ALREADY_SENDING');
     return entry;
+  };
+  // Sends a waiting entry; the caller already holds off updates.
+  const send = async (entry: Entry, text: string): Promise<DispatchResult> => {
+    const { sessionId, sendId } = entry.send;
+    const sending: Entry = { ...entry, send: { ...entry.send, text, state: 'sending' } };
+    entries.set(sessionId, sending);
+    publish(sessionId, sending.send);
+    let call: DispatchCall = { ...entry.call, operationId: operationFor(entry), arguments: { ...entry.call.arguments, text } };
+    if (entry.files.length) {
+      let data: string[];
+      try { data = (await Promise.all(entry.files.map(file => attachments.readVerified(file)))).map(bytes => bytes.toString('base64')); }
+      catch {
+        // Nothing left the Mac: the panel stays up so the user can remove or re-add the file.
+        if (entries.get(sessionId) === sending) {
+          entries.set(sessionId, entry);
+          publish(sessionId, entry.send);
+        }
+        return failure('ATTACHMENT_CHANGED');
+      }
+      call = {
+        ...entry.call, operationId: operationFor(entry), toolName: fileTools[entry.send.provider] ?? entry.call.toolName,
+        arguments: { text, files: entry.files.map(({ name, size, sha256 }) => ({ name, size, sha256 })) },
+        payload: { data },
+      };
+    }
+    let result: DispatchResult;
+    // operationId = sendId lets the ledger recognise a retried confirmation.
+    try { result = await dispatch(call); }
+    catch { result = { ok: false, code: 'OUTCOME_UNKNOWN' }; }
+    const code = result.ok ? null : typeof result.code === 'string' ? result.code : 'OUTCOME_UNKNOWN';
+    if (entries.get(sessionId) === sending) {
+      if (code && entry.files.length && notSent.has(code)) {
+        // Keep the edited text and the files; the next try is a new ledger operation.
+        const again: Entry = { ...entry, attempt: entry.attempt + 1, send: { ...entry.send, text } };
+        entries.set(sessionId, again);
+        publish(sessionId, again.send);
+      } else drop(sessionId);
+    }
+    emit({ type: 'send-result', sessionId, sendId, ok: result.ok, code });
+    return result;
   };
   return {
     offer(call, provider, files = []) {
@@ -109,42 +151,10 @@ export function createPendingSends({ dispatch, emit, now, newId, attachments }: 
       if (attachmentIds.join('\n') !== entry.files.map(file => file.attachmentId).join('\n')) return failure('ATTACHMENTS_CHANGED');
       if (!text.trim() && !entry.files.length) return failure('TEXT_EMPTY');
       if (text.length > entry.send.maxLength) return failure('TEXT_TOO_LONG');
-      const sending: Entry = { ...entry, send: { ...entry.send, text, state: 'sending' } };
-      entries.set(sessionId, sending);
-      publish(sessionId, sending.send);
-      let call: DispatchCall = { ...entry.call, operationId: operationFor(entry), arguments: { ...entry.call.arguments, text } };
-      if (entry.files.length) {
-        let data: string[];
-        try { data = (await Promise.all(entry.files.map(file => attachments.readVerified(file)))).map(bytes => bytes.toString('base64')); }
-        catch {
-          // Nothing left the Mac: the panel stays up so the user can remove or re-add the file.
-          if (entries.get(sessionId) === sending) {
-            entries.set(sessionId, entry);
-            publish(sessionId, entry.send);
-          }
-          return failure('ATTACHMENT_CHANGED');
-        }
-        call = {
-          ...entry.call, operationId: operationFor(entry), toolName: fileTools[entry.send.provider] ?? entry.call.toolName,
-          arguments: { text, files: entry.files.map(({ name, size, sha256 }) => ({ name, size, sha256 })) },
-          payload: { data },
-        };
-      }
-      let result: DispatchResult;
-      // operationId = sendId lets the ledger recognise a retried confirmation.
-      try { result = await dispatch(call); }
-      catch { result = { ok: false, code: 'OUTCOME_UNKNOWN' }; }
-      const code = result.ok ? null : typeof result.code === 'string' ? result.code : 'OUTCOME_UNKNOWN';
-      if (entries.get(sessionId) === sending) {
-        if (code && entry.files.length && notSent.has(code)) {
-          // Keep the edited text and the files; the next try is a new ledger operation.
-          const again: Entry = { ...entry, attempt: entry.attempt + 1, send: { ...entry.send, text } };
-          entries.set(sessionId, again);
-          publish(sessionId, again.send);
-        } else drop(sessionId);
-      }
-      emit({ type: 'send-result', sessionId, sendId, ok: result.ok, code });
-      return result;
+      // Once it shows 送信中 the send is no longer saved for a restart, so no update may stop it from here on.
+      let release: () => void;
+      try { release = beginWork(); } catch { return failure('UPDATE_PENDING'); }
+      try { return await send(entry, text); } finally { release(); }
     },
     cancel(sessionId, sendId) {
       const entry = entries.get(sessionId);
@@ -162,7 +172,6 @@ export function createPendingSends({ dispatch, emit, now, newId, attachments }: 
       const { sendId, provider, toolName, text, createdAt } = entry.send;
       return {
         sendId, provider, toolName, text, createdAt, attempt: entry.attempt, files: entry.files,
-        ...(typeof entry.call.operationId === 'string' ? { operationId: entry.call.operationId } : {}),
       };
     },
     restore(binding, saved) {
@@ -173,7 +182,7 @@ export function createPendingSends({ dispatch, emit, now, newId, attachments }: 
         maxLength: sendLimit(saved.provider), state: 'waiting', createdAt: saved.createdAt, attachments: files.map(show),
         maxAttachments: supported ? ATTACHMENT_MAX_FILES : 0, maxAttachmentBytes: supported ? ATTACHMENT_MAX_BYTES : 0,
       };
-      const call: DispatchCall = { binding, toolName: saved.toolName, arguments: { text: saved.text }, ...(saved.operationId ? { operationId: saved.operationId } : {}) };
+      const call: DispatchCall = { binding, toolName: saved.toolName, arguments: { text: saved.text } };
       entries.set(binding.sessionId, { send, call, files, attempt: saved.attempt });
       publish(binding.sessionId, send);
       return send;

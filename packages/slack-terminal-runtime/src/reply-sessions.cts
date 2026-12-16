@@ -1,6 +1,7 @@
 // Replies kept across a service restart (npx stopped, app updated, Mac restarted).
 // Each running reply is saved with what starts it again in the same LLM conversation;
 // the next service resumes them all. Never saved: the prompt, MCP tokens, file bytes.
+import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
@@ -22,7 +23,7 @@ const SavedFile = z.strictObject({
 });
 const SavedPendingSchema: z.ZodType<SavedPending> = z.strictObject({
   sendId: z.string().min(1).max(128), provider, toolName: z.string().min(1).max(128), text: z.string().max(40000),
-  createdAt: z.number(), attempt: z.number().int().nonnegative(), operationId: z.string().min(1).max(128).optional(),
+  createdAt: z.number(), attempt: z.number().int().nonnegative(),
   files: z.array(SavedFile).max(10),
 });
 const SavedReplySchema = z.strictObject({
@@ -38,10 +39,18 @@ const SavedReplySchema = z.strictObject({
 const SavedReplies = z.strictObject({ version: z.literal(1), replies: z.array(SavedReplySchema).max(SAVED_REPLIES_MAX) });
 export type SavedReply = z.infer<typeof SavedReplySchema>;
 
-export type ReplySessionStore = { load(): SavedReply[]; save(replies: SavedReply[]): void };
-export function createReplySessionStore({ profile, onError = error => console.error('[noscratch-runtime] Saved replies unreadable', error) }: { profile: string; onError?: (error: unknown) => void }): ReplySessionStore {
+// readPrivate refuses files over 1 MiB; leave room so the file always reads back.
+const SAVED_BYTES_MAX = 1000 * 1000;
+export type ReplySessionStore = { load(): SavedReply[]; save(replies: SavedReply[]): boolean };
+// Errors are reported as fixed codes: a parse error can quote private text.
+export function createReplySessionStore({ profile, onError = code => console.error('[noscratch-runtime] Saved replies:', code) }: { profile: string; onError?: (code: 'UNREADABLE' | 'WRITE_FAILED') => void }): ReplySessionStore {
   const file = path.join(profile, 'reply-sessions.json');
   let written: string | null = null;
+  // An owned regular file too large for readPrivate is ours to replace; anything else stays refused.
+  const removeOversized = () => {
+    const info = fs.lstatSync(file, { throwIfNoEntry: false });
+    if (info && info.isFile() && !info.isSymbolicLink() && info.size > 1024 * 1024 && (!process.getuid || info.uid === process.getuid())) fs.unlinkSync(file);
+  };
   return {
     load() {
       try {
@@ -49,17 +58,31 @@ export function createReplySessionStore({ profile, onError = error => console.er
         if (raw === null) return [];
         written = raw;
         return SavedReplies.parse(JSON.parse(raw)).replies;
-      } catch (error) {
+      } catch {
         // An unreadable file never stops the service; it is replaced on the next save.
-        onError(error);
+        onError('UNREADABLE');
         return [];
       }
     },
     save(replies) {
-      const value = JSON.stringify(SavedReplies.parse({ version: 1, replies: replies.slice(0, SAVED_REPLIES_MAX) }));
-      if (value === written) return;
-      atomicWrite(file, value);
-      written = value;
+      try {
+        // One reply that no longer fits the saved shape is left out, not all of them.
+        const valid = replies.slice(0, SAVED_REPLIES_MAX).flatMap(reply => { const parsed = SavedReplySchema.safeParse(reply); return parsed.success ? [parsed.data] : []; });
+        // Waiting-send text is what can grow: later replies give theirs up first.
+        let value = JSON.stringify({ version: 1, replies: valid });
+        for (let i = valid.length - 1; Buffer.byteLength(value) > SAVED_BYTES_MAX && i >= 0; i--) {
+          const reply = valid[i];
+          if (reply?.pending) { valid[i] = { ...reply, pending: null }; value = JSON.stringify({ version: 1, replies: valid }); }
+        }
+        if (value === written) return true;
+        removeOversized();
+        atomicWrite(file, value);
+        written = value;
+        return true;
+      } catch {
+        onError('WRITE_FAILED');
+        return false;
+      }
     },
   };
 }
@@ -82,12 +105,13 @@ export type RestoreManager = {
 // Starts every saved reply again in its own conversation, under the same session id and
 // principal, with a fresh reply credential for the saved target. A reply that cannot start
 // (its folder or LLM conversation is gone) is left out. Returns how many came back.
-export async function restoreReplies({ saved, manager, bindings, pending, directory, now }: {
+export async function restoreReplies({ saved, manager, bindings, pending, directory, now, active = () => true }: {
   saved: SavedReply[]; manager: RestoreManager; bindings: Pick<ReplyBindings, 'registerCapture'>;
-  pending: Pick<PendingSends, 'restore'>; directory: ReplyDirectory; now: () => number;
+  pending: Pick<PendingSends, 'restore'>; directory: ReplyDirectory; now: () => number; active?: () => boolean;
 }): Promise<number> {
   let restored = 0;
   for (const reply of saved) {
+    if (!active()) break;
     try {
       const credentialRef = bindings.registerCapture({ target: reply.target, tabId: reply.tabId, principal: reply.principal, expiresAt: now() + 60_000 });
       const response = await manager.createReplySession('restore', {

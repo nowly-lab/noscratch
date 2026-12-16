@@ -42,7 +42,9 @@ export function spawnCodexProcess(prompt: string, options: PtyOptions, spawnPty:
   let forceBackend: NodeJS.Timeout | undefined,backendDone: () => void = () => {};
   const closed=new Promise<void>(resolve=>{backendDone=resolve;});
   const released = new Set<string>();
-  const queuedTurns = new Set<object>([{}]);
+  // A new reply's prompt is its first turn; a resumed reply waits for the person.
+  const queuedTurns = new Set<object>(resuming ? [] : [{}]);
+  const conversationListeners = new Set<(id: string) => void>();
   const activity = (type: Activity) => activityListeners.forEach(fn => fn({type}));
   const beginQueued = () => { const token = {}; queuedTurns.add(token); activity('turn-start'); return token; };
   const cancelQueued = (token: object) => { if (queuedTurns.delete(token)) activity('turn-end'); };
@@ -124,7 +126,7 @@ export function spawnCodexProcess(prompt: string, options: PtyOptions, spawnPty:
         const method = prop(value,'method'), params = prop(value,'params');
         if(method) {
           const started = prop(params,'thread'), startedId = prop(started,'id');
-          if(method==='thread/started' && !thread && prop(started,'ephemeral') === false && prop(started,'cwd') === options.cwd && typeof startedId === 'string' && /^[a-f0-9-]{36}$/.test(startedId)) { thread=startedId; identify(); }
+          if(method==='thread/started' && !thread && prop(started,'ephemeral') === false && prop(started,'cwd') === options.cwd && typeof startedId === 'string' && /^[a-f0-9-]{36}$/.test(startedId)) { thread=startedId; identify(); conversationListeners.forEach(fn=>fn(startedId)); }
           if(prop(params,'threadId') === thread) {
             if (params === null || params === undefined) throw TypeError('Invalid Codex notification');
             const turn = prop(params,'turn');
@@ -169,11 +171,13 @@ export function spawnCodexProcess(prompt: string, options: PtyOptions, spawnPty:
     pty=owned;
     owned.onData(emit);owned.onExit(({exitCode})=>{ptyExited=true;finishFromEvent(exitCode);});
     // A resumed thread may not announce itself again; it is ready once the app server has it loaded.
+    // The TUI can wait on the person (a trust or update question), so polling slows down but never gives up.
     if(resuming)void (async()=>{
-      for(let i=0;i<80&&!stopped;i++){
+      const fastUntil=Date.now()+20000;
+      while(!stopped){
         const loaded=prop(await rpc('thread/loaded/list',{}).catch(()=>null),'data');
         if(Array.isArray(loaded)&&loaded.includes(resuming)){identify();return;}
-        await new Promise<void>(r=>setTimeout(r,250));
+        await new Promise<void>(r=>{const timer=setTimeout(r,Date.now()<fastUntil?250:2000);timer.unref();});
       }
     })();
   })();
@@ -203,6 +207,7 @@ export function spawnCodexProcess(prompt: string, options: PtyOptions, spawnPty:
       for (let i=0; i<activeTools.size; i++) fn({type:'tool-start'});
       return {dispose(){activityListeners.delete(fn);}};
     },
+    onConversation(fn){conversationListeners.add(fn);return {dispose(){conversationListeners.delete(fn);}};},
     onData(fn){if(!stopped)dataListeners.add(fn);return {dispose(){dataListeners.delete(fn);}};},
     onExit(fn){if(exitResult)fn(exitResult);else exitListeners.add(fn);return {dispose(){exitListeners.delete(fn);}};},
   };

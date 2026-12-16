@@ -40,3 +40,10 @@ test('conversation labels follow the provider', () => {
   assert.equal(conversationLabel({ ...slack(), provider: 'gmail', workspaceId: 'GM' + 'A'.repeat(24), channelId: 'abcdef12', messageTs: 'abcdef12', threadTs: 'abcdef12', accountEmail: 'a@example.com', sourceUrl: 'https://mail.google.com/mail/u/0/', subject }), 'あ'.repeat(60));
   assert.equal(conversationLabel({ ...slack(), provider: 'x', mode: 'post', workspaceId: 'XA' + 'A'.repeat(24), channelId: 'home', messageTs: 'home', threadTs: 'post', accountHandle: 'nowly_demo', messages: [] }), '@nowly_demo');
 });
+
+test('reusing a resumed reply keeps its 再開 mark and the LLM that actually runs', () => {
+  const directory = createReplyDirectory();
+  directory.record({ ...meta('s1'), llm: 'claude', resumedAt: 2_000 });
+  directory.record({ ...meta('s1'), llm: 'codex', startedAt: 9_000 });
+  assert.deepEqual(directory.list(), [{ ...meta('s1'), llm: 'claude', resumedAt: 2_000 }]);
+});

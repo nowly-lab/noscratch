@@ -55,6 +55,7 @@ export type Runtime = {
   manager: ReplyManager;
   replyControl: ReplyControl;
   server: TerminalServer;
+  readonly restored: Promise<number>;
   start(): Promise<Descriptor>;
   stop(): Promise<void>;
 };
@@ -94,6 +95,9 @@ export async function createRuntime({
     cwd: defaultCwd,
     now,
     onDiagnostic,
+    // Updates wait while restoring and after a failed save, so a restart never loses or resurrects a reply.
+    canUpdate: () => !gateway || (saving && saved),
+    onReplyChange: () => save(),
   });
   const directory = createReplyDirectory();
   // A waiting send ends with its conversation; an exited session keeps its reply row.
@@ -130,7 +134,7 @@ export async function createRuntime({
     finally { release(); }
   };
   const attachments = createAttachments({ newId: randomUUID });
-  const pending = createPendingSends({ dispatch: confirmSend, emit: event => manager.publish(event), now, newId: randomUUID, attachments });
+  const pending = createPendingSends({ dispatch: confirmSend, emit: event => manager.publish(event), now, newId: randomUUID, attachments, beginWork: () => manager.beginUpdateWork() });
   const replyControl = createReplyControl({ manager, directory, pending, focusTab: tab => {
     if (!connectable(providers)) throw Object.assign(Error('Browser not ready'), {code:'NOT_READY'});
     return createBoundProvider({supervisor:providers}).focusTab(tab);
@@ -138,11 +142,10 @@ export async function createRuntime({
   // Running replies are saved as they change and resumed by the next service. Saving starts only
   // after the saved ones were resumed, and stops before shutdown so stopping never forgets them.
   const store = createReplySessionStore({ profile });
-  let saving = false;
+  let saving = false, saved = true, restoring: Promise<number> = Promise.resolve(0);
   const save = () => {
     if (!saving) return;
-    try { store.save(savedReplies({ restorable: base.restorable(), metas: directory.list(), pending: id => pending.saved(id) })); }
-    catch (error) { console.error('[noscratch-runtime] Cannot save replies', error instanceof Error ? error.message : String(error)); }
+    saved = store.save(savedReplies({ restorable: base.restorable(), metas: directory.list(), pending: id => pending.saved(id) }));
   };
   manager.subscribe(event => { if (event.type !== 'output' && event.type !== 'reset') save(); });
   const server = createTerminalServer({ manager, userData: profile, staticRoot, now, management, extensionBridge, replyControl, handleMcp:(req,res)=>{if(gateway)return gateway.handleHttp(req,res);res.writeHead(503);res.end();} });
@@ -157,6 +160,10 @@ export async function createRuntime({
     replyControl,
     server,
     replyBindings,
+    // Resolves with how many saved replies resumed after start().
+    get restored() {
+      return restoring;
+    },
     get providers() {
       return providers;
     },
@@ -179,12 +186,16 @@ export async function createRuntime({
         if (!endpoint) throw Error('Browser listener unavailable');
         mcpEndpoint=gateway?endpoint.replace('ws:','http:').replace('/terminal','/mcp'):null;
         if (stopping) throw Error('STOPPED');
-        // The MCP endpoint exists now, so resumed replies get their own reply credential.
+        // The MCP endpoint exists now, so resumed replies get their own reply credential. They resume
+        // after the service is published (each LLM launch takes time); the file is kept until then.
         if (gateway && !saving) {
-          await restoreReplies({ saved: store.load(), manager, bindings: replyBindings, pending, directory, now });
-          if (stopping) throw Error('STOPPED');
-          saving = true;
-          save();
+          const load = store.load();
+          restoring = new Promise<number>(resolve => { setImmediate(() => {
+            void restoreReplies({ saved: load, manager, bindings: replyBindings, pending, directory, now, active: () => !stopping }).then(count => {
+              if (!stopping) { saving = true; save(); }
+              resolve(count);
+            });
+          }); });
         }
         if (!sweep) {
           const timer = setInterval(() => {
@@ -234,8 +245,12 @@ export async function createRuntime({
     stop() {
       if (stopPromise) return stopPromise;
       stopping = true;
+      // One last save (a Codex thread or a tab learned just now), then nothing ends up in the file.
+      save();
       saving = false;
       const stopped = (async () => {
+        // Replies still resuming are started before shutdown stops them; the file keeps them.
+        await restoring;
         clearInterval(sweep ?? undefined);
         sweep = null;
         try {

@@ -38,6 +38,10 @@ export type SessionManagerOptions = {
   prepareReply?: (binding: SessionBinding & { principal: string }) => ReplyCredential | undefined;
   now?: () => number;
   onDiagnostic?: (diagnostic: RuntimeDiagnostic) => void;
+  // False while the running replies are not safely saved (restoring, or the last save failed): updates wait.
+  canUpdate?: () => boolean;
+  // A reply changed what it resumes with (its LLM conversation id or its tab) without a session event.
+  onReplyChange?: () => void;
 };
 type HistoryEntry = { sequence: number; data: string };
 type LiveSession = Session & {
@@ -69,7 +73,7 @@ const trimOldest = <K, V>(map: Map<K, V>, limit: number) => {
     map.delete(oldest.value);
   }
 };
-export function createSessionManager({ spawn, shell, cwd, replayLimit = 256 * 1024, maxSessions = 24, codex = "codex", spawnReply, prepareReply, now = Date.now, onDiagnostic = diagnostic => console.error('[noscratch-runtime]', diagnostic) }: SessionManagerOptions) {
+export function createSessionManager({ spawn, shell, cwd, replayLimit = 256 * 1024, maxSessions = 24, codex = "codex", spawnReply, prepareReply, now = Date.now, onDiagnostic = diagnostic => console.error('[noscratch-runtime]', diagnostic), canUpdate = () => true, onReplyChange = () => {} }: SessionManagerOptions) {
   const appId = randomUUID(),
     sessions = new Map<string, LiveSession>(),
     receipts = new Map<string, { hash: string; result: ResponseValue }>(),
@@ -261,6 +265,7 @@ export function createSessionManager({ spawn, shell, cwd, replayLimit = 256 * 10
         {
           if (binding) s.binding = Object.freeze({ sessionId: s.id, ...binding });
           sessions.set(s.id, s);
+          if (s.pty.onConversation) s.disposables.push(s.pty.onConversation(() => onReplyChange()));
           if (s.pty.onActivity) {
             s.activity.tracked = true;
             s.disposables.push(s.pty.onActivity(event => {
@@ -433,11 +438,12 @@ export function createSessionManager({ spawn, shell, cwd, replayLimit = 256 * 10
     prepareUpdate(): Promise<UpdateAdmission> {
       return serialize((): UpdateAdmission => {
         if (closing) return {status:'busy',code:'BUSY'};
-        if (pendingCleanup.size || preparing) return {status:'busy',code:'BUSY'};
+        if (pendingCleanup.size || preparing || !canUpdate()) return {status:'busy',code:'BUSY'};
         // Replies are saved and resume after the update, so only one that is writing (or cannot resume) holds it.
+        // Codex reports its turns; Claude does not, so it counts as writing until its screen is quiet.
         const atMs = now();
         const holds = (s: LiveSession): boolean => s.state === 'running' && (!s.binding || !s.llm || !s.pty.conversationId ||
-          s.activity.turns > 0 || s.activity.tools > 0 || atMs - s.lastOutputAt < QUIET_MS);
+          s.activity.turns > 0 || s.activity.tools > 0 || (!s.activity.tracked && atMs - s.lastOutputAt < QUIET_MS));
         if ([...sessions.values()].some(holds)) return {status:'busy',code:'BUSY'};
         updating = true;
         return {status:'ready'};
@@ -487,6 +493,7 @@ export function createSessionManager({ spawn, shell, cwd, replayLimit = 256 * 10
       if (!s?.binding || s.generation !== generation || s.state !== 'running' || s.pty.failed || s.replyPrincipal !== principal ||
           s.binding.target.connectionId !== connectionId || s.binding.tabId !== fromTabId || !Number.isSafeInteger(toTabId) || toTabId <= 0) return null;
       s.binding = Object.freeze({ ...s.binding, tabId: toTabId });
+      onReplyChange();
       return view(s);
     },
     createReplySession(clientId: string, command: CommandValue, binding: BindingInput, principal: string = clientId, restore?: RestoreRequest): Promise<ResponseValue> {

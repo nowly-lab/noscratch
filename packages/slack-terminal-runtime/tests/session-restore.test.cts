@@ -91,3 +91,37 @@ test('update waits for a Codex turn in progress', async () => {
   h.spawned[0]?.activity('turn-end'); await settle();
   assert.equal((await h.manager.prepareUpdate()).status, 'ready');
 });
+
+test('update waits when the replies could not be saved', async () => {
+  let saved = false;
+  const manager = createSessionManager({ cwd: os.tmpdir(), shell: '/bin/sh', spawn: () => { throw Error('none'); }, canUpdate: () => saved });
+  assert.equal((await manager.prepareUpdate()).status, 'busy');
+  saved = true;
+  assert.equal((await manager.prepareUpdate()).status, 'ready');
+});
+
+test('a tracked Codex reply that only repaints its screen does not hold the update', async () => {
+  const h = harness('codex');
+  await h.manager.createReplySession('c', h.command('draft'), h.binding, 'p');
+  h.tick(5_000);
+  h.spawned[0]?.output('repaint'); await settle();
+  assert.equal((await h.manager.prepareUpdate()).status, 'ready');
+});
+
+test('a Codex thread learned later and a rebound tab are reported right away', async () => {
+  let changes = 0, learn: (id: string) => void = () => {};
+  let conversationId: string | undefined;
+  const manager = createSessionManager({
+    cwd: os.tmpdir(), shell: '/bin/sh', spawn: () => { throw Error('none'); }, onReplyChange: () => { changes++; },
+    prepareReply: () => ({ mcp: { endpoint: 'http://127.0.0.1:1/mcp', token: 'a'.repeat(64) }, dispose() {} }),
+    spawnReply: () => ({ write() {}, resize() {}, kill() {}, onData() {}, onExit() {}, get conversationId() { return conversationId; },
+      onConversation(fn: (id: string) => void) { learn = fn; return { dispose() {} }; } }),
+  });
+  const created = session(await manager.createReplySession('c', { op: 'create', appId: manager.appId, requestId: randomUUID(), cwd: os.tmpdir(), title: 't', replyLlm: 'codex', codexPrompt: 'p' }, { target, credentialRef: 'r', tabId: 7 }, 'p'));
+  const before = changes;
+  conversationId = 'thread-1'; learn('thread-1');
+  assert.equal(changes, before + 1);
+  assert.ok(manager.rebindReplyTab({ sessionId: created.id, generation: created.generation, principal: 'p', connectionId: target.connectionId, fromTabId: 7, toTabId: 8 }));
+  assert.equal(changes, before + 2);
+  assert.equal(manager.restorable()[0]?.tabId, 8);
+});

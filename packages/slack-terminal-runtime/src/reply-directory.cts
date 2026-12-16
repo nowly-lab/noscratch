@@ -18,8 +18,11 @@ export function createReplyDirectory(): ReplyDirectory {
   return {
     record(meta) {
       const previous = replies.get(meta.sessionId);
-      // Clicking the same message again reuses the session; keep when it started.
-      replies.set(meta.sessionId, previous?.generation === meta.generation ? { ...meta, startedAt: previous.startedAt } : meta);
+      // Clicking the same message again reuses the session: keep when it started, the LLM that runs it
+      // (the preference may have changed since) and its 再開 mark.
+      if (previous?.generation !== meta.generation) { replies.set(meta.sessionId, meta); return; }
+      const { resumedAt } = previous;
+      replies.set(meta.sessionId, { ...meta, startedAt: previous.startedAt, llm: previous.llm, ...(resumedAt === undefined ? {} : { resumedAt }) });
     },
     remove(sessionId) { replies.delete(sessionId); },
     list: () => [...replies.values()],

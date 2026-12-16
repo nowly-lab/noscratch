@@ -126,6 +126,8 @@ export type Pty = {
   resize(cols: number, rows: number): void;
   kill(signal?: string): void;
   onActivity?(listener: (event: { type: Activity }) => void): Disposable;
+  // Called when an LLM learns its conversation id after starting (a new Codex thread).
+  onConversation?(listener: (id: string) => void): Disposable;
   onData(listener: (data: string) => void): Disposable | void;
   onExit(listener: (event: PtyExit) => void): Disposable | void;
   pause?(): void;

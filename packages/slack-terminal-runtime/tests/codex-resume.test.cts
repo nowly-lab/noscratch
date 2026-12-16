@@ -14,7 +14,7 @@ const fakeCodex = (dir: string): string => {
   const file = path.join(dir, 'codex');
   fs.writeFileSync(file, `#!${process.execPath}
 const fs=require('node:fs'),http=require('node:http');
-const args=process.argv.slice(2);
+const args=process.argv.slice(2),started=Date.now();
 if(args.includes('queue')){fs.writeFileSync(${JSON.stringify(path.join(dir, 'queue.json'))},JSON.stringify(args));process.exit(0);}
 fs.writeFileSync(${JSON.stringify(path.join(dir, 'server.json'))},JSON.stringify(args));
 const listen=args[args.indexOf('--listen')+1].replace('unix://','');
@@ -22,7 +22,7 @@ const {WebSocketServer}=require(${JSON.stringify(require.resolve('ws'))});
 const server=http.createServer();const wss=new WebSocketServer({server});
 wss.on('connection',ws=>ws.on('message',raw=>{const m=JSON.parse(String(raw));
  if(m.method==='initialized'){if(process.env.FAKE_THREAD_STARTED)ws.send(JSON.stringify({method:'thread/started',params:{thread:{id:process.env.FAKE_THREAD_STARTED,ephemeral:false,cwd:process.env.FAKE_CWD}}}));return;}
- const result=m.method==='config/read'?{config:{}}:m.method==='thread/loaded/list'?{data:process.env.FAKE_LOADED?[process.env.FAKE_LOADED]:[],nextCursor:null}:{};
+ const result=m.method==='config/read'?{config:{}}:m.method==='thread/loaded/list'?{data:process.env.FAKE_LOADED&&Date.now()-started>=Number(process.env.FAKE_LOADED_AFTER_MS||0)?[process.env.FAKE_LOADED]:[],nextCursor:null}:{};
  ws.send(JSON.stringify({id:m.id,result}));}));
 server.listen(listen);process.on('SIGTERM',()=>process.exit(0));
 `, { mode: 0o755 });
@@ -70,4 +70,16 @@ test('a new Codex reply learns its thread from thread/started and still starts w
   assert(fixture.launched().includes('--sandbox'));
   const server: string[] = JSON.parse(fs.readFileSync(path.join(fixture.dir, 'server.json'), 'utf8'));
   assert.equal(server[0], 'app-server');
+});
+
+test('a resumed Codex reply with nothing to do is not busy, and a thread that loads late is still found', async t => {
+  const fixture = setup(t, { FAKE_LOADED_AFTER_MS: '1500', FAKE_LOADED: THREAD });
+  const codex = spawnCodexProcess('', { codexPath: fixture.codexPath, cwd: fixture.dir, env: {}, cols: 80, rows: 24, name: 'xterm', conversation: { id: THREAD, resume: true } }, fixture.spawn);
+  t.after(() => codex.kill());
+  const activity: string[] = [];
+  codex.onActivity(event => activity.push(event.type));
+  assert.deepEqual(activity, [], 'no placeholder turn without a prompt');
+  await codex.enqueue('続けて');
+  const queued: string[] = JSON.parse(fs.readFileSync(path.join(fixture.dir, 'queue.json'), 'utf8'));
+  assert.equal(queued[queued.indexOf('--thread') + 1], THREAD);
 });

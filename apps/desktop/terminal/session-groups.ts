@@ -54,6 +54,6 @@ export function rowDetail(session: Session, meta: ReplyMeta | null, now: number)
 
 // Shown above the terminal after a restart brought replies back; null when none did.
 export function resumedNotice(sessions: Session[], replies: ReplyMeta[]): string | null {
-  const count = replies.filter(meta => meta.resumedAt !== undefined && sessions.some(s => s.id === meta.sessionId && s.generation === meta.generation)).length;
+  const count = replies.filter(meta => meta.resumedAt !== undefined && sessions.some(s => s.id === meta.sessionId && s.generation === meta.generation && s.state === 'running')).length;
   return count ? `サーバーの再起動前の返信 ${count} 件を続きから再開しました` : null;
 }

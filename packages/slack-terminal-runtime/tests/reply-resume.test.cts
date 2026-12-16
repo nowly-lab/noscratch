@@ -5,6 +5,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { makeRuntime } from './fixtures/runtime.cjs';
+import { defaultPreferences } from '../src/reply-preferences.cjs';
 import type { BoundTarget, Pty, PtyExit, PtyOptions, Response, Session } from '../src/types.cjs';
 
 const target = (): BoundTarget => ({ provider: 'slack', connectionId: 'trusted-profile', workspaceId: 'T123456', accountId: 'U123456', conversationId: 'C123456', threadId: '1710000000.000001', messageId: '1710000000.000001' });
@@ -22,8 +23,12 @@ const llm = () => {
   };
   return { launched, spawnReply };
 };
-const start = async (profile: string, fake: ReturnType<typeof llm>) =>
-  makeRuntime({ profile, now: () => 1_000_000, spawnReply: fake.spawnReply, resolveCapture: async () => ({ target: target() }) });
+// Saved replies resume in the background after the service is up; tests wait for that.
+const start = async (profile: string, fake: { spawnReply: (prompt: string, options: PtyOptions) => Pty }) => {
+  const rt = await makeRuntime({ profile, now: () => 1_000_000, spawnReply: fake.spawnReply, resolveCapture: async () => ({ target: target() }) });
+  await rt.restored;
+  return rt;
+};
 
 test('a reply running when the service stops comes back in the same conversation on the next start', async t => {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'reply-resume-'));
@@ -90,4 +95,26 @@ test('an unreadable saved file does not stop the service', async t => {
   const after = await start(profile, llm());
   t.after(() => after.stop());
   assert.deepEqual(after.manager.list(), []);
+});
+
+test('a Codex reply whose thread is learned just before the service stops still comes back', async t => {
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'reply-resume-'));
+  t.after(() => fs.rmSync(profile, { recursive: true, force: true }));
+  let learn: (id: string) => void = () => {};
+  const launched: PtyOptions[] = [];
+  const codex = { spawnReply: (_prompt: string, options: PtyOptions): Pty => {
+    launched.push(options);
+    let id = options.conversation?.id, exit: ((event: PtyExit) => void) | undefined;
+    return { write() {}, resize() {}, onData() {}, onExit(fn) { exit = fn; }, kill() { exit?.({ exitCode: 0 }); },
+      get conversationId() { return id; }, onConversation(fn: (value: string) => void) { learn = value => { id = value; fn(value); }; return { dispose() {} }; } };
+  } };
+  const before = await start(profile, codex);
+  await before.command('mac', 'reply-preferences', { provider: 'slack', preferences: { ...defaultPreferences(), llm: 'codex' } });
+  const started = session(await before.command('a', 'reply-start', { requestId: randomUUID(), issuedAt: 1_000_000, captureId: 'c1', context: context() }, 'device'));
+  learn('thread-late');
+  await before.stop();
+  const after = await start(profile, codex);
+  t.after(() => after.stop());
+  assert.equal(after.manager.list().find(s => s.id === started.id)?.state, 'running');
+  assert.deepEqual(launched.at(-1)?.conversation, { id: 'thread-late', resume: true });
 });
