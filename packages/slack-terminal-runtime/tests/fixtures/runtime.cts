@@ -85,10 +85,12 @@ export async function makeRuntime(options: MakeRuntimeOptions = {}) {
     throw error;
   }
   const created = runtime;
-  if(resolveCapture)await created.start();
+  // Like the service: saved replies resume once the runtime is up.
+  const startService = async () => { const descriptor = await created.start(); await created.resumeSaved(); return descriptor; };
+  if(resolveCapture)await startService();
   return {
     ...created, profile, defaultCwd, processes, electronImports,
-    start: () => electronFree(() => created.start()),
+    start: () => electronFree(startService),
     stop: () => electronFree(() => created.stop()),
     liveOwnedChildren: () => children.size,
     command(clientId: string, op: string, data: Record<string, unknown> = {}, principal: string = clientId) {

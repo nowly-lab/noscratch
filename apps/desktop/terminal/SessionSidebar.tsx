@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { llmName, relativeAge, replyName, type GroupId, type SessionGroup, type SessionRow } from "./session-groups";
+import { replyName, rowDetail, type GroupId, type SessionGroup, type SessionRow } from "./session-groups";
 
 // Left column of the Mac app: running and finished LLM sessions grouped by
 // the service they reply on. Empty groups start collapsed; その他 is shown
@@ -44,7 +44,7 @@ export function SessionSidebar({ groups, pending, selected, now, onSelect }: {
 
 function Row({ row: { session, meta }, waiting, current, now, onSelect }: { row: SessionRow; waiting: boolean; current: boolean; now: number; onSelect(sessionId: string): void }) {
   const state = waiting ? "waiting" : session.state;
-  const detail = [meta ? llmName(meta.llm) : null, session.state === "exited" ? "終了" : meta ? relativeAge(meta.startedAt, now) : "実行中"].filter(Boolean).join(" · ");
+  const detail = rowDetail(session, meta, now);
   return (
     <button className="session-row" data-session-id={session.id} aria-current={current ? "true" : undefined} onClick={() => onSelect(session.id)}>
       <span className={"state-dot " + state} aria-hidden="true" />

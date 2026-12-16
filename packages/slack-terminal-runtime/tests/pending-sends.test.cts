@@ -207,3 +207,79 @@ test('the same file added through a link is one attachment; an unreadable file s
     assert.deepEqual(await h.pending.attach('s1', 'send-1', [locked ?? '']), { ok: false, code: 'ATTACHMENT_NOT_READABLE' });
   } finally { fs.chmodSync(locked ?? '', 0o600); }
 });
+test('a waiting send is saved without file bytes and comes back after a restart with the same send id', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pending-restore-'));
+  try {
+    const file = path.join(dir, 'report.txt');
+    fs.writeFileSync(file, 'report');
+    const before = harness();
+    const offered = before.pending.offer(call('s1', '送る本文'), 'slack');
+    assert.ok(offered);
+    assert.deepEqual(await before.pending.attach('s1', offered.sendId, [file]), { ok: true });
+    const saved = before.pending.saved('s1');
+    assert.ok(saved);
+    assert.equal(saved.sendId, offered.sendId);
+    assert.equal(saved.text, '送る本文');
+    assert.equal(saved.files[0]?.path, fs.realpathSync(file));
+    assert.match(saved.files[0]?.sha256 ?? '', /^[a-f0-9]{64}$/);
+    assert.equal(JSON.stringify(saved).includes('report"'), false);
+    const after = harness();
+    const restored = after.pending.restore({ sessionId: 's1', target, tabId: 9 }, saved);
+    assert.equal(restored.sendId, offered.sendId);
+    assert.equal(restored.state, 'waiting');
+    assert.equal(restored.attachments.length, 1);
+    assert.deepEqual(after.events.at(-1), { type: 'pending-send', sessionId: 's1', send: restored });
+    const ids = restored.attachments.map(a => a.attachmentId);
+    assert.equal((await after.pending.confirm('s1', restored.sendId, '送る本文', ids)).ok, true);
+    assert.equal(after.calls[0]?.operationId, offered.sendId);
+    assert.equal(after.calls[0]?.binding.tabId, 9);
+    assert.equal(after.calls[0]?.toolName, 'slack__send_files');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+test('a send under way is not saved', async () => {
+  let finish: (result: DispatchResult) => void = () => {};
+  const h = harness(() => new Promise(resolve => { finish = resolve; }));
+  const send = h.pending.offer(call(), 'slack');
+  assert.ok(send);
+  const confirming = h.pending.confirm('s1', send.sendId, '下書き');
+  assert.equal(h.pending.saved('s1'), null);
+  finish({ ok: true, value: { content: [] } });
+  await confirming;
+  assert.equal(h.pending.saved('s1'), null);
+});
+test('a send holds off an update from the moment 送信 is pressed, and a send pressed during an update keeps waiting', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pending-update-'));
+  try {
+    const file = path.join(dir, 'report.txt');
+    fs.writeFileSync(file, 'report');
+    let held = 0, updating = false, release: () => void = () => {};
+    const reading = new Promise<void>(resolve => { release = resolve; });
+    const attachments = createAttachments({ newId: () => 'file-1' });
+    const pending = createPendingSends({
+      dispatch: async () => ({ ok: true, value: { content: [] } }), emit() {}, now: () => 1, newId: () => 'send-1',
+      attachments: { ...attachments, readVerified: async item => { await reading; return attachments.readVerified(item); } },
+      beginWork: () => { if (updating) throw Object.assign(Error('Runtime update is pending'), { code: 'UPDATE_PENDING' }); held++; return () => { held--; }; },
+    });
+    const send = pending.offer(call(), 'slack');
+    assert.ok(send);
+    assert.deepEqual(await pending.attach('s1', send.sendId, [file]), { ok: true });
+    const ids = pending.list()[0]?.attachments.map(a => a.attachmentId) ?? [];
+    const confirming = pending.confirm('s1', send.sendId, '下書き', ids);
+    assert.equal(held, 1, 'reading the files already holds the update');
+    release();
+    assert.equal((await confirming).ok, true);
+    assert.equal(held, 0);
+    const second = pending.offer(call(), 'slack');
+    assert.ok(second);
+    updating = true;
+    assert.deepEqual(await pending.confirm('s1', second.sendId, '下書き'), { ok: false, code: 'UPDATE_PENDING' });
+    assert.equal(pending.list()[0]?.state, 'waiting');
+    assert.equal(pending.saved('s1')?.sendId, second.sendId);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+test('the LLM operation id is not saved, so an odd one cannot break saving', () => {
+  const h = harness();
+  const send = h.pending.offer({ ...call(), operationId: 'x'.repeat(500) }, 'slack');
+  assert.ok(send);
+  assert.equal(Object.hasOwn(h.pending.saved('s1') ?? {}, 'operationId'), false);
+});

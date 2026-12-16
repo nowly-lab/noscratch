@@ -155,6 +155,8 @@ async function serve(options: ServeOptions): Promise<Service> {
       descriptor: current,
       timeoutMs: options.timeoutMs ?? 10000,
     });
+    // Published and answering: replies saved before the last stop start again now, off the startup path.
+    void started.resumeSaved().catch(error => telemetry.report(error, { surface: "runtime", operation: "unknown" }));
     // Chrome derives a manual ZIP extension's ID from its folder; allow the Noscratch ones the user loaded.
     if (options.extensionAllowlist !== false)
       allowlist = startExtensionAllowlist({

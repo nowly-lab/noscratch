@@ -1,4 +1,4 @@
-import { execFileSync, spawn } from 'node:child_process';
+import { execFile, execFileSync, spawn } from 'node:child_process';
 import { z } from 'zod';
 import type { McpCredential } from './types.cjs';
 const fail = () => Object.assign(Error('CODEX_MCP_ISOLATION_UNSUPPORTED'), { code: 'CODEX_MCP_ISOLATION_UNSUPPORTED' });
@@ -14,52 +14,68 @@ const enabledServers = (servers: unknown): [string, unknown][] => {
 };
 export type CodexMcpConfig<E extends Record<string, string | undefined>> = { args: string[]; env: E & { [TOKEN_ENV]: string } };
 export type CodexMcpOptions<E extends Record<string, string | undefined>> = { executable?: string; cwd?: string; env: E; mcp?: Partial<McpCredential> };
+type Inspect<R> = (args: string[]) => R;
+const parseServers = (raw: string): unknown[] => {
+  const parsed = JsonArray.safeParse(JSON.parse(raw));
+  if (!parsed.success) throw fail();
+  return parsed.data;
+};
+const checkCredential = (mcp: Partial<McpCredential> | undefined): { endpoint: string; token: string } => {
+  const endpoint = mcp?.endpoint, token = mcp?.token;
+  if (typeof endpoint !== 'string' || typeof token !== 'string') throw fail();
+  if (!/^http:\/\/127\.0\.0\.1:\d+\/mcp$/.test(endpoint) || !/^[a-f0-9]{64}$/.test(token)) throw fail();
+  return { endpoint, token };
+};
+// Every inherited MCP server is disabled; only the reply's own server stays.
+const isolatingArgs = (inherited: unknown[], endpoint: string): string[] => {
+  const args = inherited.flatMap(server => {
+    const name = prop(server, 'name');
+    if (typeof name !== 'string' || !/^[A-Za-z0-9_-]+$/.test(name)) throw fail();
+    const transport = prop(prop(server, 'transport'), 'type');
+    if (transport !== 'stdio' && transport !== 'streamable_http') throw fail();
+    // Plugin-defined servers may not have a base table. Supply a valid inert
+    // transport plus enabled=false; no inherited secrets enter argv.
+    return [
+      '-c',
+      `mcp_servers.${name}={${transport === 'stdio' ? 'command="/usr/bin/false"' : 'url="http://127.0.0.1:9/disabled"'},enabled=false}`,
+    ];
+  });
+  args.push('-c', `mcp_servers.noscratch={url=${JSON.stringify(endpoint)},bearer_token_env_var="${TOKEN_ENV}",enabled=true}`);
+  return args;
+};
+const checkEffective = (effective: unknown[], endpoint: string): void => {
+  const enabled = effective.filter(server => prop(server, 'enabled'));
+  const only = enabled[0], transport = prop(only, 'transport');
+  if (
+    enabled.length !== 1 ||
+    prop(only, 'name') !== 'noscratch' ||
+    prop(transport, 'type') !== 'streamable_http' ||
+    prop(transport, 'url') !== endpoint ||
+    prop(transport, 'bearer_token_env_var') !== TOKEN_ENV
+  )
+    throw fail();
+};
+const listArgs = (args: string[]) => [...args, 'mcp', 'list', '--json'];
 export function createCodexMcpConfig<E extends Record<string, string | undefined>>({ executable = 'codex', cwd, env, mcp }: CodexMcpOptions<E>): CodexMcpConfig<E> {
   try {
-    const endpoint = mcp?.endpoint, token = mcp?.token;
-    if (typeof endpoint !== 'string' || typeof token !== 'string') throw fail();
-    if (!/^http:\/\/127\.0\.0\.1:\d+\/mcp$/.test(endpoint) || !/^[a-f0-9]{64}$/.test(token)) throw fail();
-    const inspect = (args: string[]): unknown[] => {
-      const parsed = JsonArray.safeParse(JSON.parse(
-        execFileSync(executable, [...args, 'mcp', 'list', '--json'], {
-          cwd,
-          env,
-          timeout: 5000,
-          maxBuffer: 1024 * 1024,
-          stdio: ['ignore', 'pipe', 'pipe'],
-        }).toString(),
-      ));
-      if (!parsed.success) throw fail();
-      return parsed.data;
-    };
-    const inherited = inspect([]);
-    const args = inherited.flatMap(server => {
-      const name = prop(server, 'name');
-      if (typeof name !== 'string' || !/^[A-Za-z0-9_-]+$/.test(name)) throw fail();
-      const transport = prop(prop(server, 'transport'), 'type');
-      if (transport !== 'stdio' && transport !== 'streamable_http') throw fail();
-      // Plugin-defined servers may not have a base table. Supply a valid inert
-      // transport plus enabled=false; no inherited secrets enter argv.
-      return [
-        '-c',
-        `mcp_servers.${name}={${transport === 'stdio' ? 'command="/usr/bin/false"' : 'url="http://127.0.0.1:9/disabled"'},enabled=false}`,
-      ];
-    });
-    args.push(
-      '-c',
-      `mcp_servers.noscratch={url=${JSON.stringify(endpoint)},bearer_token_env_var="${TOKEN_ENV}",enabled=true}`,
-    );
-    const effective = inspect(args),
-      enabled = effective.filter(server => prop(server, 'enabled'));
-    const only = enabled[0], transport = prop(only, 'transport');
-    if (
-      enabled.length !== 1 ||
-      prop(only, 'name') !== 'noscratch' ||
-      prop(transport, 'type') !== 'streamable_http' ||
-      prop(transport, 'url') !== endpoint ||
-      prop(transport, 'bearer_token_env_var') !== TOKEN_ENV
-    )
-      throw fail();
+    const { endpoint, token } = checkCredential(mcp);
+    const inspect: Inspect<unknown[]> = args => parseServers(execFileSync(executable, listArgs(args), { cwd, env, timeout: 5000, maxBuffer: 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] }).toString());
+    const args = isolatingArgs(inspect([]), endpoint);
+    checkEffective(inspect(args), endpoint);
+    return { args, env: { ...env, [TOKEN_ENV]: token } };
+  } catch {
+    throw fail();
+  }
+}
+// The same check without blocking the service: replies resumed at startup use it.
+export async function createCodexMcpConfigAsync<E extends Record<string, string | undefined>>({ executable = 'codex', cwd, env, mcp }: CodexMcpOptions<E>): Promise<CodexMcpConfig<E>> {
+  try {
+    const { endpoint, token } = checkCredential(mcp);
+    const inspect: Inspect<Promise<unknown[]>> = args => new Promise((resolve, reject) => execFile(executable, listArgs(args), { cwd, env, timeout: 5000, maxBuffer: 1024 * 1024 }, (error, stdout) => {
+      if (error) reject(error); else { try { resolve(parseServers(stdout)); } catch (parseError) { reject(parseError); } }
+    }));
+    const args = isolatingArgs(await inspect([]), endpoint);
+    checkEffective(await inspect(args), endpoint);
     return { args, env: { ...env, [TOKEN_ENV]: token } };
   } catch {
     throw fail();

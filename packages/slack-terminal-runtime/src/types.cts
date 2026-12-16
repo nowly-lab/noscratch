@@ -43,6 +43,8 @@ export type ReplyMeta = {
   provider: BoundTarget['provider'];
   workspaceName: string; conversationLabel: string;
   llm: Llm; startedAt: number; xMode?: 'reply' | 'quote' | 'post';
+  // Set when the reply was started again after a service restart.
+  resumedAt?: number;
 };
 // A file waiting to go with a send, as the Mac app shows it (no content digest).
 export type AttachmentView = { attachmentId: string; name: string; path: string; size: number; source: 'llm' | 'user' };
@@ -112,8 +114,11 @@ export type ServerEvent = TerminalEvent | ManagementEvent;
 export type Disposable = { dispose(): void };
 export type PtyExit = { exitCode: number };
 export type McpCredential = { endpoint: string; token: string };
+export type Conversation = { id: string; resume: boolean };
 export type PtyOptions = {
   mcp?: McpCredential; codexPath?: string; claudePath?: string; llm?: Llm;
+  // The LLM's own conversation: Claude takes a chosen id (new or resumed); Codex resumes a known thread.
+  conversation?: Conversation;
   name: string; cols: number; rows: number; cwd: string; env: Record<string, string>;
 };
 export type Pty = {
@@ -121,6 +126,8 @@ export type Pty = {
   resize(cols: number, rows: number): void;
   kill(signal?: string): void;
   onActivity?(listener: (event: { type: Activity }) => void): Disposable;
+  // Called when an LLM learns its conversation id after starting (a new Codex thread).
+  onConversation?(listener: (id: string) => void): Disposable;
   onData(listener: (data: string) => void): Disposable | void;
   onExit(listener: (event: PtyExit) => void): Disposable | void;
   pause?(): void;
@@ -129,6 +136,8 @@ export type Pty = {
   readonly closed?: PromiseLike<void>;
   readonly ready?: boolean;
   readonly failed?: boolean;
+  // The id that resumes this LLM conversation later (Claude session id, Codex thread id), once known.
+  readonly conversationId?: string;
 };
 export type SpawnPty = (file: string, args: string[], options: PtyOptions) => Pty;
 export type SpawnReply = (prompt: string, options: PtyOptions) => Pty;

@@ -8,6 +8,8 @@ import { runCli, type CliDependencies } from "../src/cli.cjs";
 import { serve, createReplyLauncher, type Service } from "../src/main.cjs";
 import type { PtyOptions } from "@slack-terminal/runtime/types";
 import { fakePty } from "./fixtures/fake-pty.cjs";
+import { randomUUID } from "node:crypto";
+import { defaultPreferences } from "@slack-terminal/runtime/reply-preferences";
 const fixtureScript = (name: string) => path.resolve(__dirname, "fixtures", name);
 // CLI output is untrusted JSON; tests read fields structurally.
 function parse(text: string): Record<string, unknown> {
@@ -334,4 +336,30 @@ test("mcp exits when Claude Code closes stdin, even after a tool call", async (t
   child.stdin.end();
   const code = await Promise.race([exited, new Promise<string>((r) => setTimeout(() => r("timeout"), 5000))]);
   assert.equal(code, 0);
+});
+test("saved replies resume only after the service is published, so slow LLM launches never fail its startup", async (t) => {
+  const profile = fixture(t);
+  const roles = defaultPreferences().roles.filter(role => role.selected);
+  const saved = ["11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"].map(sessionId => ({
+    sessionId, title: "Claude Code · Acme", cwd: profile, llm: "claude", roles, conversationId: randomUUID(), tabId: 7, principal: "device",
+    target: { provider: "slack", connectionId: "trusted-profile", workspaceId: "T123456", accountId: "U123456", conversationId: "C123456", threadId: "1.1", messageId: "1.1" },
+    meta: { provider: "slack", workspaceName: "Acme", conversationLabel: "Acme", startedAt: 1 }, pending: null,
+  }));
+  fs.writeFileSync(path.join(profile, "reply-sessions.json"), JSON.stringify({ version: 1, replies: saved }), { mode: 0o600 });
+  const resumed: string[] = [];
+  const service = await serve({
+    profile, staticRoot: profile, defaultCwd: profile, spawnPty: fakePty,
+    providerFactory: () => ({ start: async () => {}, stop: async () => {}, connect: async () => { throw Error("offline"); }, status: () => ({ state: "starting", generation: null }), subscribeStatus: () => () => {} }),
+    // Each launch blocks the event loop longer than the 1 s identity check allows.
+    spawnReply: (_prompt: string, options: PtyOptions) => {
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1200);
+      resumed.push(String(options.conversation?.id));
+      let exit: ((event: { exitCode: number }) => void) | undefined;
+      return { write() {}, resize() {}, onData() {}, onExit(fn) { exit = fn; }, kill() { exit?.({ exitCode: 0 }); }, conversationId: options.conversation?.id };
+    },
+  });
+  t.after(() => service.stop());
+  assert.equal(await service.runtime.resumeSaved(), 2);
+  assert.deepEqual(resumed, saved.map(reply => reply.conversationId));
+  assert.deepEqual(service.runtime.manager.list().map(s => s.id).sort(), saved.map(reply => reply.sessionId));
 });

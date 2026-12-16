@@ -232,6 +232,11 @@ footer {
 .error[role="alert"] { background: #ff453a10; border-color: #ff453a30; color: var(--danger); }
 .error button { margin-left: 12px; min-height: 24px; padding: 2px 8px; }
 
+/* After a restart: how many replies came back in their own conversation. */
+.resumed-notice { display: flex; align-items: center; gap: 12px; margin: 8px 16px 0; padding: 8px 12px; border: 1px solid #3b82f640; border-radius: 8px; background: #3b82f612; color: var(--text); font-size: 12px; }
+.resumed-notice span { flex: 1; }
+.resumed-notice button { min-height: 24px; padding: 2px 8px; }
+
 .native-updates { flex-shrink: 0; border-bottom: 1px solid var(--border); padding: 6px 16px; color: var(--muted); font-size: 12px; }
 .native-updates summary { cursor: pointer; }
 .native-updates section { max-height: 180px; overflow: auto; padding: 6px 0; }
