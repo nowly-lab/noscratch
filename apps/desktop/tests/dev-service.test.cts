@@ -22,10 +22,10 @@ test('the loop start clears a stop marker and a cancelled start record left by t
   prepareDevServiceStart(profile);
 });
 
-test('the service child gets the checkout bridge and the checkout product version', async () => {
+test('the service child gets the checkout bridge, the checkout product version and the loop Electron main', async () => {
   const { devServiceEnv } = await load();
-  const env = z.record(z.string(), z.string()).parse(devServiceEnv({ NOSCRATCH_OFFLINE: '1', PATH: '/bin' }, '0.6.9'));
-  assert.deepEqual(env, { NOSCRATCH_OFFLINE: '1', PATH: '/bin', NOSCRATCH_DEV_BROWSER_BRIDGE: '1', NOSCRATCH_DEV_RUNTIME_VERSION: '0.6.9' });
+  const env = z.record(z.string(), z.string()).parse(devServiceEnv({ NOSCRATCH_OFFLINE: '1', PATH: '/bin' }, '0.6.9', '/r/.dwarf/terminal/dev-build/main.cjs'));
+  assert.deepEqual(env, { NOSCRATCH_OFFLINE: '1', PATH: '/bin', NOSCRATCH_DEV_BROWSER_BRIDGE: '1', NOSCRATCH_DEV_RUNTIME_VERSION: '0.6.9', NOSCRATCH_DEV_APP_MAIN: '/r/.dwarf/terminal/dev-build/main.cjs' });
 });
 
 test('only a service that stops after ready ends the loop from its exit; before ready the start fails', async () => {

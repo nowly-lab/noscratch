@@ -14,9 +14,10 @@ export function prepareDevServiceStart(profile: string): void {
 
 // The checkout has no installed browser bridge or runtime artifact: the service runs the checkout's
 // bridge (browser-provider.cts) and reports the checkout's product version (installed-versions.cts),
-// which the extension built from the same checkout checks.
-export function devServiceEnv(env: NodeJS.ProcessEnv, version: string): NodeJS.ProcessEnv {
-  return { ...env, NOSCRATCH_DEV_BROWSER_BRIDGE: '1', NOSCRATCH_DEV_RUNTIME_VERSION: version };
+// which the extension built from the same checkout checks. appMain is the loop's Electron main.cjs:
+// the reply readiness check counts that Electron as the open Mac app (local-server app-presence.cts).
+export function devServiceEnv(env: NodeJS.ProcessEnv, version: string, appMain: string): NodeJS.ProcessEnv {
+  return { ...env, NOSCRATCH_DEV_BROWSER_BRIDGE: '1', NOSCRATCH_DEV_RUNTIME_VERSION: version, NOSCRATCH_DEV_APP_MAIN: appMain };
 }
 
 // Quitting the app stops the service too. Without it neither the app nor the extension can connect

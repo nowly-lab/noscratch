@@ -3,7 +3,7 @@ import * as path from 'node:path';
 import * as os from 'node:os';
 import { readPrivate } from '@slack-terminal/runtime/descriptor';
 import type { Llm, LlmReadiness } from '@slack-terminal/runtime/types';
-import { isNoscratchRunning } from './app-presence.cjs';
+import { isNoscratchRunning, developmentAppMain } from './app-presence.cjs';
 import { doctorClaude } from './llm-doctor.cjs';
 import { doctor } from './cli.cjs';
 export type LlmPathOptions = { profile?: string | undefined; llm: string; executable?: string | undefined; searchPath?: string; home?: string };
@@ -27,7 +27,7 @@ export function resolveLlmPath({profile,llm,executable,searchPath=process.env.PA
 }
 export async function checkLlmReadiness(options: LlmReadinessOptions): Promise<LlmReadiness> {
  const {llm}=options;
- if(!await (options.appRunning||isNoscratchRunning)())return {llm,state:'app_required',code:'APP_REQUIRED'};
+ if(!await (options.appRunning||(()=>isNoscratchRunning({developmentMain:developmentAppMain(options.profile)})))())return {llm,state:'app_required',code:'APP_REQUIRED'};
  let executable: string;
  try{executable=resolveLlmPath({...options,executable:llm==='claude'?options.claudePath:options.codexPath});}catch(error){return {llm,state:'install_required',code:errorCode(error)||'LLM_UNAVAILABLE'};}
  const value: { ok: boolean; authenticated: boolean; code?: string | null }=llm==='claude'?await doctorClaude({claudePath:executable}):await doctor({profile:options.profile,codexPath:executable});
