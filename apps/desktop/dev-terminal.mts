@@ -185,7 +185,7 @@ async function startService(): Promise<void> {
   let ready = false;
   await new Promise<void>((resolve, reject) => {
     const child = owned(process.execPath, [serviceCli, '--profile', profile, 'serve'], {
-      env: devServiceEnv(childEnv, version),
+      env: devServiceEnv(childEnv, version, path.join(output, 'main.cjs')),
       stdout: (line) => {
         if (line.includes('"event":"ready"')) {
           log(`service ready (pid ${String(child.pid)}, loopback only)`);
