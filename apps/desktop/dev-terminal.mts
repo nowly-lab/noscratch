@@ -174,10 +174,12 @@ let servicePid: number | undefined;
 let serviceWatch: NodeJS.Timeout | undefined;
 let keptService = false;
 const serviceCliRun = async (command: 'status' | 'stop'): Promise<unknown> => {
-  const child = spawn(process.execPath, [serviceCli, '--profile', profile, command], { cwd: root, env: childEnv, stdio: 'ignore' });
+  // Its own process group: a Ctrl-C in the loop's terminal must not cut a status or stop short.
+  const child = spawn(process.execPath, [serviceCli, '--profile', profile, command], { cwd: root, env: childEnv, stdio: 'ignore', detached: true });
   const [code] = await once(child, 'exit');
   return code;
 };
+let serviceStarting: Promise<void> | undefined;
 const alive = (pid: number): boolean => {
   try {
     process.kill(pid, 0);
@@ -194,10 +196,12 @@ function watchService(pid: number): void {
     void shutdown(0);
   }, 2000);
 }
-async function startService(): Promise<void> {
+// sourceHash is taken before the startup emits, so an edit made meanwhile is not recorded as run.
+async function startService(sourceHash: string): Promise<void> {
   fs.mkdirSync(path.join(profile, 'logs'), { recursive: true, mode: 0o700 });
-  const sourceHash = serviceSourceHash(root);
   const running = (await serviceCliRun('status')) === 0;
+  // Stopped meanwhile: leave whatever runs (a kept service and its record) as it is.
+  stillRunning();
   const record = readDevServiceRecord(profile);
   const descriptorPid: unknown = running ? require('@slack-terminal/runtime/descriptor').readDescriptor(profile)?.pid : undefined;
   const pid = typeof descriptorPid === 'number' ? descriptorPid : null;
@@ -210,14 +214,17 @@ async function startService(): Promise<void> {
   // A service this loop did not start (a LaunchAgent from an older loop, or one left behind) may
   // not be offline, and one started from other sources runs other code: stop it, then run our own.
   if (running) {
-    log(record && pid !== null && record.pid === pid ? 'the service sources changed since the running service started: restarting it (its replies end)' : `stopping a service for ${profile} that this loop did not start (it may not be offline)`);
+    const ours = record !== null && pid !== null && record.pid === pid;
+    log(!ours ? `stopping a service for ${profile} that this loop did not start (it may not be offline)` : checkDirectory ? 'stopping the service an earlier loop left running (the offline check starts its own; its replies end)' : 'the service sources changed since the running service started: restarting it (its replies end)');
     if ((await serviceCliRun('stop')) !== 0) throw new Error('could not stop the running service for the checkout profile');
   }
+  stillRunning();
   removeDevServiceRecord(profile);
   // Starting is this loop's explicit start (dev-service.mts). Its LaunchAgent never relaunches by
   // itself (RunAtLoad and KeepAlive are false).
   prepareDevServiceStart(profile);
   const { version } = await readProductVersion();
+  stillRunning();
   const logFile = path.join(profile, 'logs', 'dev-service.log');
   const out = fs.openSync(logFile, 'w', 0o600);
   // Detached: its own process group, so Ctrl-C in the loop's terminal does not reach it, and no
@@ -230,9 +237,16 @@ async function startService(): Promise<void> {
   });
   fs.closeSync(out);
   child.unref();
+  // Owned from here: a shutdown that comes before ready stops it (settleService).
+  servicePid = child.pid;
   let ready = false;
   await new Promise<void>((resolve, reject) => {
     const poll = setInterval(() => {
+      if (stopping) {
+        clearInterval(poll);
+        reject(new LoopStopped());
+        return;
+      }
       if (!fs.readFileSync(logFile, 'utf8').includes('"event":"ready"')) return;
       clearInterval(poll);
       ready = true;
@@ -248,7 +262,7 @@ async function startService(): Promise<void> {
     });
   });
   if (!child.pid) throw new Error('service started without a pid');
-  servicePid = child.pid;
+  stillRunning();
   writeDevServiceRecord(profile, { pid: child.pid, sourceHash });
   log(`service ready (pid ${String(child.pid)}, loopback only; log ${logFile})`);
 }
@@ -257,8 +271,12 @@ async function startService(): Promise<void> {
 // otherwise stop it. An unanswered count stops it, as before.
 async function settleService(): Promise<void> {
   clearInterval(serviceWatch);
+  // A start under way settles first, so a half-started service is stopped, not left behind.
+  await serviceStarting?.catch(() => {});
   const pid = servicePid;
-  if (pid === undefined || !alive(pid)) {
+  // This loop neither started nor reused a service: a kept one and its record are not ours to touch.
+  if (pid === undefined) return;
+  if (!alive(pid)) {
     removeDevServiceRecord(profile);
     return;
   }
@@ -278,7 +296,7 @@ async function settleService(): Promise<void> {
   }
   if (keepServiceOnExit({ checkOffline: Boolean(checkDirectory), sessions })) {
     keptService = true;
-    log(`left the service running (pid ${String(pid)}) for its ${String(sessions)} repl${sessions === 1 ? 'y' : 'ies'}; the next pnpm dev (or npx) shows them again. Stop it for good with the app's 「サーバーを停止」`);
+    log(`left the service running (pid ${String(pid)}) for its ${String(sessions)} repl${sessions === 1 ? 'y' : 'ies'}; the next pnpm dev (or npx) shows them again. Chrome stays connected to it; stop it for good with the app's 「サーバーを停止」, then run pnpm dev once to give Chrome's registration back`);
     return;
   }
   if ((await serviceCliRun('stop')) !== 0 && alive(pid)) process.kill(pid, 'SIGTERM');
@@ -370,11 +388,13 @@ process.on('exit', () => { if (!keptService) disconnectChrome(); });
 try {
   // Initial builds from source so a clean checkout works without prebuilt output.
   // The emit wrapper also removes stale emitted files whose source was renamed or deleted.
+  const sourceHash = serviceSourceHash(root);
   for (const compiler of compilers) await run(process.execPath, [path.join(root, 'tooling/typescript/emit.mts'), compiler.project]);
   await run(process.execPath, [path.join(root, 'tooling/typescript/emit.mts'), path.join(root, 'apps/local-server/tsconfig.json')]);
   await run(process.execPath, [path.join(source, 'prepare-terminal.mts')]);
   await run(process.execPath, [path.join(source, 'build-terminal-extension.mts')]);
-  await startService();
+  serviceStarting = startService(sourceHash);
+  await serviceStarting;
   stillRunning();
   connectChrome();
   await assemble();

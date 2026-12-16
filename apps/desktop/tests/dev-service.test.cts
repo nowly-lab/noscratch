@@ -59,7 +59,19 @@ test('the service source hash follows the TypeScript sources the service runs, n
   const changed = serviceSourceHash(root);
   assert.notEqual(changed, hash);
   write('apps/local-server/src/extra.mts', 'd');
-  assert.notEqual(serviceSourceHash(root), changed);
+  const added = serviceSourceHash(root);
+  assert.notEqual(added, changed);
+  // Inputs beside the sources: the product version (the runtime version the extension checks), the
+  // providers manifest the service imports, and the installed dependencies.
+  let previous = added;
+  for (const file of ['product-version.json', 'packages/slack-terminal-providers/manifest.json', 'pnpm-lock.yaml', 'package.json', 'apps/local-server/package.json', 'packages/slack-terminal-runtime/package.json']) {
+    write(file, `v1 ${file}`);
+    const next = serviceSourceHash(root);
+    assert.notEqual(next, previous, file);
+    write(file, `v2 ${file}`);
+    assert.notEqual(serviceSourceHash(root), next, file);
+    previous = serviceSourceHash(root);
+  }
 });
 
 test('the dev service record round-trips privately and a damaged one reads as none', async (t) => {

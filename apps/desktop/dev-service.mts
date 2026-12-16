@@ -33,6 +33,10 @@ export function serviceExitShutdownCode({ ready, stopping, code }: { ready: bool
 // What the service runs (the dev loop emits these sources to .cjs before starting it). A service
 // started from other sources runs other code, so it is restarted instead of reused.
 const serviceSources = ['apps/local-server/src', 'packages/slack-terminal-runtime/src'];
+// What else decides the code it runs or what it reports: the product version (its runtime version,
+// which the extension rebuilt from the same checkout checks), the providers manifest it imports,
+// and the dependencies (`npx` runs `pnpm install` after `git pull`).
+const serviceInputs = ['product-version.json', 'packages/slack-terminal-providers/manifest.json', 'pnpm-lock.yaml', 'package.json', 'apps/local-server/package.json', 'packages/slack-terminal-runtime/package.json'];
 export function serviceSourceHash(root: string): string {
   const hash = createHash('sha256');
   for (const directory of serviceSources) {
@@ -44,6 +48,15 @@ export function serviceSourceHash(root: string): string {
       hash.update(fs.readFileSync(path.join(root, directory, name)));
       hash.update('\0');
     }
+  }
+  for (const file of serviceInputs) {
+    hash.update(`${file}\0`);
+    try {
+      hash.update(fs.readFileSync(path.join(root, file)));
+    } catch {
+      hash.update('missing');
+    }
+    hash.update('\0');
   }
   return hash.digest('hex');
 }
