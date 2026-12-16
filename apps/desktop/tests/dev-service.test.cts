@@ -6,7 +6,7 @@ import * as path from 'node:path';
 import { z } from 'zod';
 import { callable, importFile, shape } from './helpers/typed-loaders-a.cjs';
 // dev-service.mts is ESM tooling run by Node type stripping; only the members used are checked.
-const Module = z.object({ prepareDevServiceStart: callable, devServiceEnv: callable, serviceExitShutdownCode: callable });
+const Module = z.object({ prepareDevServiceStart: callable, devServiceEnv: callable, serviceExitShutdownCode: callable, serviceSourceHash: callable, readDevServiceRecord: callable, writeDevServiceRecord: callable, reusableService: callable, keepServiceOnExit: callable });
 const load = async () => shape(Module, await importFile(path.resolve(__dirname, '../dev-service.mts')));
 
 test('the loop start clears a stop marker and a cancelled start record left by the native host', async (t) => {
@@ -35,4 +35,70 @@ test('only a service that stops after ready ends the loop from its exit; before 
   assert.equal(serviceExitShutdownCode({ ready: true, stopping: false, code: null }), 1);
   assert.equal(serviceExitShutdownCode({ ready: false, stopping: false, code: 0 }), null);
   assert.equal(serviceExitShutdownCode({ ready: true, stopping: true, code: 0 }), null);
+});
+
+const tempDir = (t: { after: (fn: () => void) => void }, prefix: string): string => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  return dir;
+};
+
+test('the service source hash follows the TypeScript sources the service runs, not their emitted output', async (t) => {
+  const { serviceSourceHash } = await load();
+  const root = tempDir(t, 'noscratch-dev-hash-');
+  const write = (file: string, text: string) => { fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true }); fs.writeFileSync(path.join(root, file), text); };
+  write('apps/local-server/src/main.cts', 'a');
+  write('packages/slack-terminal-runtime/src/server.cts', 'b');
+  write('packages/slack-terminal-runtime/src/server.cjs', 'emitted');
+  const hash = z.string().parse(serviceSourceHash(root));
+  assert.match(hash, /^[a-f0-9]{64}$/);
+  assert.equal(serviceSourceHash(root), hash);
+  write('packages/slack-terminal-runtime/src/server.cjs', 'emitted again');
+  assert.equal(serviceSourceHash(root), hash);
+  write('packages/slack-terminal-runtime/src/server.cts', 'c');
+  const changed = serviceSourceHash(root);
+  assert.notEqual(changed, hash);
+  write('apps/local-server/src/extra.mts', 'd');
+  const added = serviceSourceHash(root);
+  assert.notEqual(added, changed);
+  // Inputs beside the sources: the product version (the runtime version the extension checks), the
+  // providers manifest the service imports, and the installed dependencies.
+  let previous = added;
+  for (const file of ['product-version.json', 'packages/slack-terminal-providers/manifest.json', 'pnpm-lock.yaml', 'package.json', 'apps/local-server/package.json', 'packages/slack-terminal-runtime/package.json']) {
+    write(file, `v1 ${file}`);
+    const next = serviceSourceHash(root);
+    assert.notEqual(next, previous, file);
+    write(file, `v2 ${file}`);
+    assert.notEqual(serviceSourceHash(root), next, file);
+    previous = serviceSourceHash(root);
+  }
+});
+
+test('the dev service record round-trips privately and a damaged one reads as none', async (t) => {
+  const { readDevServiceRecord, writeDevServiceRecord } = await load();
+  const profile = tempDir(t, 'noscratch-dev-record-');
+  assert.equal(readDevServiceRecord(profile), null);
+  writeDevServiceRecord(profile, { pid: 42, sourceHash: 'a'.repeat(64) });
+  assert.deepEqual(readDevServiceRecord(profile), { pid: 42, sourceHash: 'a'.repeat(64) });
+  assert.equal(fs.statSync(path.join(profile, 'dev-service.json')).mode & 0o777, 0o600);
+  fs.writeFileSync(path.join(profile, 'dev-service.json'), '{broken');
+  assert.equal(readDevServiceRecord(profile), null);
+});
+
+test('a running service is reused only when this loop started it from the same sources', async () => {
+  const { reusableService } = await load();
+  const record = { pid: 7, sourceHash: 'h' };
+  assert.equal(reusableService({ running: true, record, descriptorPid: 7, sourceHash: 'h' }), true);
+  assert.equal(reusableService({ running: false, record, descriptorPid: 7, sourceHash: 'h' }), false);
+  assert.equal(reusableService({ running: true, record: null, descriptorPid: 7, sourceHash: 'h' }), false);
+  assert.equal(reusableService({ running: true, record, descriptorPid: 8, sourceHash: 'h' }), false);
+  assert.equal(reusableService({ running: true, record, descriptorPid: null, sourceHash: 'h' }), false);
+  assert.equal(reusableService({ running: true, record, descriptorPid: 7, sourceHash: 'other' }), false);
+});
+
+test('the loop leaves the service running only while it holds replies, never in the offline check', async () => {
+  const { keepServiceOnExit } = await load();
+  assert.equal(keepServiceOnExit({ checkOffline: false, sessions: 1 }), true);
+  assert.equal(keepServiceOnExit({ checkOffline: false, sessions: 0 }), false);
+  assert.equal(keepServiceOnExit({ checkOffline: true, sessions: 3 }), false);
 });

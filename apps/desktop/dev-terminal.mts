@@ -14,8 +14,12 @@
 //   yourself. While the loop runs, Chrome's one native messaging registration points at this
 //   checkout's service (dev-native-host.mts), so that extension connects here, not to the installed
 //   app; Ctrl-C gives the registration back. Do not run the installed app at the same time.
-// The service is started once and keeps its sessions across Electron restarts; restart the loop
-// (Ctrl-C, then `pnpm dev`) to run runtime or local-server changes in the service.
+// The service is started once and keeps its sessions across Electron restarts. It runs detached
+// (its output goes to <profile>/logs/dev-service.log): stopping the loop while it holds replies
+// leaves it and its reply LLMs running, like the installed service outliving the app, and the next
+// loop reuses it when the service sources are unchanged (dev-service.mts). Changed sources restart
+// it, which ends its replies. With no replies, stopping the loop stops it. The app's
+// 「サーバーを停止」 stops it for good.
 //
 // `--no-electron` runs the service, the compilers, Vite and the extension rebuild without Electron.
 import { spawn, type ChildProcess } from 'node:child_process';
@@ -28,7 +32,7 @@ import { createInterface } from 'node:readline';
 import react from '@vitejs/plugin-react';
 import { createServer, transformWithOxc, type Plugin, type ViteDevServer } from 'vite';
 import { claimNativeHost, releaseNativeHost } from './dev-native-host.mts';
-import { devServiceEnv, prepareDevServiceStart, serviceExitShutdownCode } from './dev-service.mts';
+import { devServiceEnv, keepServiceOnExit, prepareDevServiceStart, readDevServiceRecord, removeDevServiceRecord, reusableService, serviceExitShutdownCode, serviceSourceHash, writeDevServiceRecord } from './dev-service.mts';
 import { readProductVersion } from './product-metadata.mts';
 
 const source = import.meta.dirname;
@@ -164,44 +168,164 @@ function startElectron(origin: string): void {
   log(`Electron started (pid ${String(child.pid)}) with profile ${profile}`);
 }
 
-// Starts the checkout's service in the foreground and resolves once it reports ready.
-async function startService(): Promise<void> {
-  fs.mkdirSync(profile, { recursive: true, mode: 0o700 });
-  const cli = async (command: 'status' | 'stop'): Promise<unknown> => {
-    const child = spawn(process.execPath, [serviceCli, '--profile', profile, command], { cwd: root, env: childEnv, stdio: 'ignore' });
-    const [code] = await once(child, 'exit');
-    return code;
-  };
-  // A service this loop did not start (a LaunchAgent from an older loop, or one left behind) may
-  // not be offline: stop it, then run our own.
-  if ((await cli('status')) === 0) {
-    log(`stopping a service for ${profile} that this loop did not start (it may not be offline)`);
-    if ((await cli('stop')) !== 0) throw new Error('could not stop the running service for the checkout profile');
+// Starts the checkout's service detached, or reuses the one an earlier loop left running, and
+// resolves once it is ready. A service that stops after ready ends the loop.
+let servicePid: number | undefined;
+let serviceWatch: NodeJS.Timeout | undefined;
+let keptService = false;
+// The service answers (a reused one, or ours after ready): before that `cli stop` finds nothing to stop.
+let serviceAnswers = false;
+const serviceCliRun = async (command: 'status' | 'stop'): Promise<unknown> => {
+  // Its own process group: a Ctrl-C in the loop's terminal must not cut a status or stop short.
+  const child = spawn(process.execPath, [serviceCli, '--profile', profile, command], { cwd: root, env: childEnv, stdio: 'ignore', detached: true });
+  const [code] = await once(child, 'exit');
+  return code;
+};
+let serviceStarting: Promise<void> | undefined;
+const alive = (pid: number): boolean => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
   }
+};
+function watchService(pid: number): void {
+  serviceWatch = setInterval(() => {
+    if (alive(pid) || stopping) return;
+    clearInterval(serviceWatch);
+    log('service exited, for example after 「サーバーを停止」; run pnpm dev (or npx -y github:nowly-lab/noscratch) again');
+    void shutdown(0);
+  }, 2000);
+}
+// sourceHash is taken before the startup emits, so an edit made meanwhile is not recorded as run.
+async function startService(sourceHash: string): Promise<void> {
+  fs.mkdirSync(path.join(profile, 'logs'), { recursive: true, mode: 0o700 });
+  const running = (await serviceCliRun('status')) === 0;
+  // Stopped meanwhile: leave whatever runs (a kept service and its record) as it is.
+  stillRunning();
+  const record = readDevServiceRecord(profile);
+  const descriptorPid: unknown = running ? require('@slack-terminal/runtime/descriptor').readDescriptor(profile)?.pid : undefined;
+  const pid = typeof descriptorPid === 'number' ? descriptorPid : null;
+  if (!checkDirectory && pid !== null && reusableService({ running, record, descriptorPid: pid, sourceHash })) {
+    servicePid = pid;
+    serviceAnswers = true;
+    watchService(pid);
+    log(`reusing the service an earlier loop left running (pid ${String(pid)}); its replies carry on`);
+    return;
+  }
+  // A service this loop did not start (a LaunchAgent from an older loop, or one left behind) may
+  // not be offline, and one started from other sources runs other code: stop it, then run our own.
+  if (running) {
+    const ours = record !== null && pid !== null && record.pid === pid;
+    log(!ours ? `stopping a service for ${profile} that this loop did not start (it may not be offline)` : checkDirectory ? 'stopping the service an earlier loop left running (the offline check starts its own; its replies end)' : 'the service sources changed since the running service started: restarting it (its replies end)');
+    if ((await serviceCliRun('stop')) !== 0) throw new Error('could not stop the running service for the checkout profile');
+  }
+  stillRunning();
+  removeDevServiceRecord(profile);
   // Starting is this loop's explicit start (dev-service.mts). Its LaunchAgent never relaunches by
   // itself (RunAtLoad and KeepAlive are false).
   prepareDevServiceStart(profile);
   const { version } = await readProductVersion();
+  stillRunning();
+  const logFile = path.join(profile, 'logs', 'dev-service.log');
+  const out = fs.openSync(logFile, 'w', 0o600);
+  // Detached: its own process group, so Ctrl-C in the loop's terminal does not reach it, and no
+  // pipe to this loop, so it keeps writing after the loop is gone.
+  const child = spawn(process.execPath, [serviceCli, '--profile', profile, 'serve'], {
+    cwd: root,
+    env: devServiceEnv(childEnv, version, path.join(output, 'main.cjs')),
+    stdio: ['ignore', out, out],
+    detached: true,
+  });
+  fs.closeSync(out);
+  child.unref();
+  // Owned from here: a shutdown that comes before ready stops it (settleService).
+  servicePid = child.pid;
   let ready = false;
   await new Promise<void>((resolve, reject) => {
-    const child = owned(process.execPath, [serviceCli, '--profile', profile, 'serve'], {
-      env: devServiceEnv(childEnv, version, path.join(output, 'main.cjs')),
-      stdout: (line) => {
-        if (line.includes('"event":"ready"')) {
-          log(`service ready (pid ${String(child.pid)}, loopback only)`);
-          ready = true;
-          resolve();
-        }
-      },
-    });
+    const poll = setInterval(() => {
+      if (stopping) {
+        clearInterval(poll);
+        reject(new LoopStopped());
+        return;
+      }
+      if (!fs.readFileSync(logFile, 'utf8').includes('"event":"ready"')) return;
+      clearInterval(poll);
+      ready = true;
+      serviceAnswers = true;
+      resolve();
+    }, 200);
     child.once('exit', (code, signal) => {
-      reject(new Error(`service exited before ready (${signal ?? String(code)})`));
+      clearInterval(poll);
+      reject(new Error(`service exited before ready (${signal ?? String(code)}); see ${logFile}`));
       const exitCode = serviceExitShutdownCode({ ready, stopping, code });
       if (exitCode === null) return;
-      log(`service exited (${signal ?? String(code)}), for example because the app quit; run pnpm dev (or npx -y github:nowly-lab/noscratch) again`);
+      log(`service exited (${signal ?? String(code)}), for example after 「サーバーを停止」; run pnpm dev (or npx -y github:nowly-lab/noscratch) again`);
       void shutdown(exitCode);
     });
   });
+  if (!child.pid) throw new Error('service started without a pid');
+  stillRunning();
+  writeDevServiceRecord(profile, { pid: child.pid, sourceHash });
+  log(`service ready (pid ${String(child.pid)}, loopback only; log ${logFile})`);
+}
+
+// The loop is stopping: leave the service running while it holds replies (keepServiceOnExit),
+// otherwise stop it. An unanswered count stops it, as before.
+async function settleService(): Promise<void> {
+  clearInterval(serviceWatch);
+  // A start under way settles first, so a half-started service is stopped, not left behind.
+  await serviceStarting?.catch(() => {});
+  const pid = servicePid;
+  // This loop neither started nor reused a service: a kept one and its record are not ours to touch.
+  if (pid === undefined) return;
+  if (!alive(pid)) {
+    removeDevServiceRecord(profile);
+    return;
+  }
+  let sessions = 0;
+  if (!checkDirectory) {
+    const requester = require('@slack-terminal/runtime/management-client').createManagementRequester({ profile, timeoutMs: 5000 });
+    try {
+      const response: unknown = await requester.request({ op: 'list' });
+      const value = typeof response === 'object' && response !== null && Reflect.get(response, 'ok') === true ? Reflect.get(response, 'value') : undefined;
+      const list: unknown = typeof value === 'object' && value !== null ? Reflect.get(value, 'sessions') : undefined;
+      sessions = Array.isArray(list) ? list.length : 0;
+    } catch (error) {
+      log(`could not list the service's replies (${error instanceof Error ? error.message : String(error)}); stopping it`);
+    } finally {
+      requester.close();
+    }
+  }
+  if (keepServiceOnExit({ checkOffline: Boolean(checkDirectory), sessions })) {
+    keptService = true;
+    log(`left the service running (pid ${String(pid)}) for its ${String(sessions)} repl${sessions === 1 ? 'y' : 'ies'}; the next pnpm dev (or npx) shows them again. Chrome stays connected to it; stop it for good with the app's 「サーバーを停止」, then run pnpm dev once to give Chrome's registration back`);
+    return;
+  }
+  // A service still starting has no descriptor yet, so `cli stop` reports success without stopping
+  // it: signal our own child directly (before ready it has no SIGTERM handler, so it simply ends).
+  const exited = async (): Promise<void> => {
+    for (let waited = 0; alive(pid) && waited < 5000; waited += 100) await new Promise((resolve) => setTimeout(resolve, 100));
+  };
+  if (serviceAnswers) {
+    await serviceCliRun('stop');
+    await exited();
+  }
+  const signal = (name: NodeJS.Signals): void => {
+    try {
+      process.kill(pid, name);
+    } catch {
+      // Exited between the check and the signal.
+    }
+  };
+  if (alive(pid)) signal('SIGTERM');
+  await exited();
+  if (alive(pid)) {
+    log(`the service (pid ${String(pid)}) ignored SIGTERM for 5 s; killing it (its reply LLMs may be left running)`);
+    signal('SIGKILL');
+  }
+  removeDevServiceRecord(profile);
 }
 
 // Chrome's registration now names this checkout's service; the allowed extension list is the
@@ -271,9 +395,11 @@ async function shutdown(code: number): Promise<void> {
   // Electron first: a window that outlived the service would retry connecting to it.
   await stopChild(electron);
   await Promise.all([...children].map((child) => stopChild(child)));
-  disconnectChrome();
+  await settleService();
+  // A service left running keeps Chrome's registration, so the extension still reaches its replies.
+  if (!keptService) disconnectChrome();
   await server?.close();
-  log('stopped; no owned child processes remain');
+  log(keptService ? 'stopped; only the service and its replies remain' : 'stopped; no owned child processes remain');
   process.exitCode = code;
 }
 
@@ -282,16 +408,18 @@ process.on('SIGTERM', () => void shutdown(0));
 // Closing the terminal window or tab sends SIGHUP.
 process.on('SIGHUP', () => void shutdown(0));
 // Whatever ends the loop (an uncaught error included), Chrome must not stay on a dead launcher.
-process.on('exit', () => disconnectChrome());
+process.on('exit', () => { if (!keptService) disconnectChrome(); });
 
 try {
   // Initial builds from source so a clean checkout works without prebuilt output.
   // The emit wrapper also removes stale emitted files whose source was renamed or deleted.
+  const sourceHash = serviceSourceHash(root);
   for (const compiler of compilers) await run(process.execPath, [path.join(root, 'tooling/typescript/emit.mts'), compiler.project]);
   await run(process.execPath, [path.join(root, 'tooling/typescript/emit.mts'), path.join(root, 'apps/local-server/tsconfig.json')]);
   await run(process.execPath, [path.join(source, 'prepare-terminal.mts')]);
   await run(process.execPath, [path.join(source, 'build-terminal-extension.mts')]);
-  await startService();
+  serviceStarting = startService(sourceHash);
+  await serviceStarting;
   stillRunning();
   connectChrome();
   await assemble();
