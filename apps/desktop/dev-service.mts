@@ -1,6 +1,8 @@
 // The development service's start (dev-terminal.mts), kept small so it can be tested.
+import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { z } from 'zod';
 
 // Starting is the loop's explicit start: clear a stop marker (the tray's Stop, or the loop's own
 // stop of a leftover service) and a start record the Chrome native host left while no service ran
@@ -26,4 +28,56 @@ export function devServiceEnv(env: NodeJS.ProcessEnv, version: string, appMain: 
 export function serviceExitShutdownCode({ ready, stopping, code }: { ready: boolean; stopping: boolean; code: number | null }): number | null {
   if (!ready || stopping) return null;
   return code === 0 ? 0 : 1;
+}
+
+// What the service runs (the dev loop emits these sources to .cjs before starting it). A service
+// started from other sources runs other code, so it is restarted instead of reused.
+const serviceSources = ['apps/local-server/src', 'packages/slack-terminal-runtime/src'];
+export function serviceSourceHash(root: string): string {
+  const hash = createHash('sha256');
+  for (const directory of serviceSources) {
+    const files = fs.readdirSync(path.join(root, directory), { recursive: true, encoding: 'utf8' })
+      .filter((name) => /\.(?:cts|mts)$/.test(name) && !name.endsWith('.d.cts') && !name.endsWith('.d.mts'))
+      .sort();
+    for (const name of files) {
+      hash.update(`${directory}/${name}\0`);
+      hash.update(fs.readFileSync(path.join(root, directory, name)));
+      hash.update('\0');
+    }
+  }
+  return hash.digest('hex');
+}
+
+// The service this loop started, so the next loop can reuse it (dev-terminal.mts startService).
+const DevServiceRecord = z.strictObject({ pid: z.number().int().positive(), sourceHash: z.string().min(1) });
+export type DevServiceRecord = z.infer<typeof DevServiceRecord>;
+const recordFile = (profile: string): string => path.join(profile, 'dev-service.json');
+export function readDevServiceRecord(profile: string): DevServiceRecord | null {
+  try {
+    const parsed = DevServiceRecord.safeParse(JSON.parse(fs.readFileSync(recordFile(profile), 'utf8')));
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
+export function writeDevServiceRecord(profile: string, record: DevServiceRecord): void {
+  const temp = `${recordFile(profile)}.${String(process.pid)}.tmp`;
+  fs.writeFileSync(temp, JSON.stringify(record), { mode: 0o600 });
+  fs.renameSync(temp, recordFile(profile));
+}
+export function removeDevServiceRecord(profile: string): void {
+  fs.rmSync(recordFile(profile), { force: true });
+}
+
+// A running service is reused only when it is the one this loop's record names (same pid as the
+// service's descriptor) and it was started from the current sources: then its replies carry on.
+export function reusableService({ running, record, descriptorPid, sourceHash }: { running: boolean; record: DevServiceRecord | null; descriptorPid: number | null; sourceHash: string }): boolean {
+  return running && record !== null && descriptorPid !== null && record.pid === descriptorPid && record.sourceHash === sourceHash;
+}
+
+// Stopping the loop leaves the service (and its reply LLMs) running while it holds any reply, the
+// way the installed service outlives the app. With none, it stops as before. The offline check
+// always leaves nothing behind.
+export function keepServiceOnExit({ checkOffline, sessions }: { checkOffline: boolean; sessions: number }): boolean {
+  return !checkOffline && sessions > 0;
 }

@@ -3190,7 +3190,7 @@
       "id": "dev-command",
       "type": "command",
       "domain": "diagnostic",
-      "text": "チェックアウトから開発モードで起動する（pnpm dev）。起動中は Chrome 拡張の接続先（ネイティブホスト登録）をチェックアウトのサービスにし、終了時に元へ戻す。サービスにはチェックアウトの製品版をランタイムの版として渡し、サービスが止まったら（アプリの終了を含む）ループも終える。返信前の準備確認では、このループの Electron（.dwarf/terminal/dev-build/main.cjs）も Mac アプリの起動として認める",
+      "text": "チェックアウトから開発モードで起動する（pnpm dev）。起動中は Chrome 拡張の接続先（ネイティブホスト登録）をチェックアウトのサービスにし、終了時に元へ戻す。サービスにはチェックアウトの製品版をランタイムの版として渡し、サービスが止まったら（アプリの終了を含む）ループも終える。返信前の準備確認では、このループの Electron（.dwarf/terminal/dev-build/main.cjs）も Mac アプリの起動として認める。ループを止めても返信セッションがあればサービス（と Chrome の登録）を残し、同じソースなら次の起動でそのサービスを使い回す",
       "evidence": [
         {
           "path": "apps/desktop/dev-terminal.mts",
@@ -3225,6 +3225,16 @@
         {
           "path": "apps/local-server/src/app-presence.cts",
           "symbol": "developmentAppMain",
+          "role": "rule"
+        },
+        {
+          "path": "apps/desktop/dev-service.mts",
+          "symbol": "keepServiceOnExit",
+          "role": "rule"
+        },
+        {
+          "path": "apps/desktop/dev-service.mts",
+          "symbol": "reusableService",
           "role": "rule"
         }
       ],
