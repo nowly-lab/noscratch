@@ -173,6 +173,8 @@ function startElectron(origin: string): void {
 let servicePid: number | undefined;
 let serviceWatch: NodeJS.Timeout | undefined;
 let keptService = false;
+// The service answers (a reused one, or ours after ready): before that `cli stop` finds nothing to stop.
+let serviceAnswers = false;
 const serviceCliRun = async (command: 'status' | 'stop'): Promise<unknown> => {
   // Its own process group: a Ctrl-C in the loop's terminal must not cut a status or stop short.
   const child = spawn(process.execPath, [serviceCli, '--profile', profile, command], { cwd: root, env: childEnv, stdio: 'ignore', detached: true });
@@ -207,6 +209,7 @@ async function startService(sourceHash: string): Promise<void> {
   const pid = typeof descriptorPid === 'number' ? descriptorPid : null;
   if (!checkDirectory && pid !== null && reusableService({ running, record, descriptorPid: pid, sourceHash })) {
     servicePid = pid;
+    serviceAnswers = true;
     watchService(pid);
     log(`reusing the service an earlier loop left running (pid ${String(pid)}); its replies carry on`);
     return;
@@ -250,6 +253,7 @@ async function startService(sourceHash: string): Promise<void> {
       if (!fs.readFileSync(logFile, 'utf8').includes('"event":"ready"')) return;
       clearInterval(poll);
       ready = true;
+      serviceAnswers = true;
       resolve();
     }, 200);
     child.once('exit', (code, signal) => {
@@ -299,7 +303,18 @@ async function settleService(): Promise<void> {
     log(`left the service running (pid ${String(pid)}) for its ${String(sessions)} repl${sessions === 1 ? 'y' : 'ies'}; the next pnpm dev (or npx) shows them again. Chrome stays connected to it; stop it for good with the app's 「サーバーを停止」, then run pnpm dev once to give Chrome's registration back`);
     return;
   }
-  if ((await serviceCliRun('stop')) !== 0 && alive(pid)) process.kill(pid, 'SIGTERM');
+  // A service still starting has no descriptor yet, so `cli stop` reports success without stopping
+  // it: signal our own child directly (before ready it has no SIGTERM handler, so it simply ends).
+  const exited = async (): Promise<void> => {
+    for (let waited = 0; alive(pid) && waited < 5000; waited += 100) await new Promise((resolve) => setTimeout(resolve, 100));
+  };
+  if (serviceAnswers) {
+    await serviceCliRun('stop');
+    await exited();
+  }
+  if (alive(pid)) process.kill(pid, 'SIGTERM');
+  await exited();
+  if (alive(pid)) process.kill(pid, 'SIGKILL');
   removeDevServiceRecord(profile);
 }
 
