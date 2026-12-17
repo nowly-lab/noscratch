@@ -5,7 +5,7 @@ import { requestId } from "./request-id";
 import { createTransport } from "./transport";
 import {TerminalPane} from "./TerminalPane";
 import { SessionSidebar } from "./SessionSidebar";
-import { SendBar, sendResultMessage } from "./SendBar";
+import { isKnowledgeSave, SendBar, sendResultMessage } from "./SendBar";
 import { groupSessions, llmName, resumedNotice } from "./session-groups";
 import type { Command, PendingSend, ReplyMeta, Session, Transport } from "./types";
 import "./styles.css";
@@ -47,8 +47,8 @@ export function TerminalApp() {
     // The service instance whose 「再開しました」 notice the person closed.
     [noticeClosed, setNoticeClosed] = useState("");
   // Provider per send, kept after the pending send is dropped so its result reads right.
-  const sendProviders = useRef(new Map<string, PendingSend["provider"]>());
-  const remember = (sends: PendingSend[]) => { for (const send of sends) sendProviders.current.set(send.sendId, send.provider); };
+  const sendKinds = useRef(new Map<string, Pick<PendingSend, "provider" | "toolName">>());
+  const remember = (sends: PendingSend[]) => { for (const send of sends) sendKinds.current.set(send.sendId, send); };
   const active = sessions.find((s) => s.id === selected),
     local = window.noscratch;
   const groups = useMemo(() => groupSessions(sessions, replies), [sessions, replies]);
@@ -117,7 +117,8 @@ export function TerminalApp() {
             if (send) remember([send]);
             setPending(old => send ? { ...old, [e.sessionId]: send } : without(old, e.sessionId));
           } else if (e.type === 'send-result') {
-            setResults(old => ({ ...old, [e.sessionId]: { sendId: e.sendId, text: sendResultMessage(e.ok, e.code, sendProviders.current.get(e.sendId)) } }));
+            const kind = sendKinds.current.get(e.sendId);
+            setResults(old => ({ ...old, [e.sessionId]: { sendId: e.sendId, text: sendResultMessage(e.ok, e.code, kind?.provider, !!kind && isKnowledgeSave(kind)) } }));
           }
         });
         const state = t.onState((s) => {
@@ -188,9 +189,10 @@ export function TerminalApp() {
     if (!transport || sending) return;
     setSending(send.sessionId);
     void transport.request({ op: "pending-send-confirm", appId: transport.identity.appId, sessionId: send.sessionId, sendId: send.sendId, text, attachmentIds })
-      .then(result => sendResultMessage(result.ok, result.ok ? null : result.code, send.provider))
-      .catch(() => sendResultMessage(false, "OUTCOME_UNKNOWN", send.provider))
-      .then(text => setResults(old => ({ ...old, [send.sessionId]: { sendId: send.sendId, text } })))
+      .then(result => ({ ok: result.ok, text: sendResultMessage(result.ok, result.ok ? null : result.code, send.provider, isKnowledgeSave(send)) }))
+      .catch(() => ({ ok: false, text: sendResultMessage(false, "OUTCOME_UNKNOWN", send.provider, isKnowledgeSave(send)) }))
+      // The service's send-result arrives first and carries the code (KNOWLEDGE_EXISTS); a success never replaces it.
+      .then(({ ok, text }) => setResults(old => ok && old[send.sessionId]?.sendId === send.sendId ? old : ({ ...old, [send.sessionId]: { sendId: send.sendId, text } })))
       .finally(() => setSending(""));
   };
   // The runtime answers with the updated pending send as an event; only failures need words here.

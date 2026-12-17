@@ -5,7 +5,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { createReplyManager as createBaseReplyManager, replyPrompt, type ReplyManagerOptions } from "@slack-terminal/runtime/replies";
+import { createReplyManager as createBaseReplyManager, knowledgePrompt, replyPrompt, type ReplyManagerOptions } from "@slack-terminal/runtime/replies";
 import { createSessionManager } from "@slack-terminal/runtime/sessions";
 import type { BoundTarget, Pty, PtyExit, PtyOptions, ReplyContext, Response, ResponseValue, Session } from "@slack-terminal/runtime/types";
 import { createReplyPreferences } from "../../../packages/slack-terminal-runtime/src/reply-preferences.cjs";
@@ -309,4 +309,45 @@ test("reuse never crosses account, browser connection, principal or plain shell"
   const shell = sessionOf(await f.base.request("cli", { op: "create", appId: f.base.appId, requestId: randomUUID(), cwd: f.a, title: "plain shell" }));
   assert.notEqual(sessionOf(await start()).id, shell.id);
   assert.equal(f.spawned.length, 6);
+});
+
+const knowledgeSource = { sourceUrl: "https://app.slack.com/client/T000001/C000001", sourceTitle: "general - Slack" };
+const knowledgeStart = (appId: string, c: ReplyContext, excerpt: string) =>
+  ({ op: "knowledge-start", ...operation(), appId, context: c, knowledge: { excerpt, ...knowledgeSource } });
+test("knowledge-start opens its own LLM beside the reply on the same message and reuses only itself", async t => {
+  const f = fixture(t);
+  const manager = createReplyManager({ manager: f.base, userData: f.dir, chooseDirectory: noPicker });
+  const reply = sessionOf(await manager.request("client", { op: "reply-start", ...operation(), appId: f.base.appId, context: context() }, "device"));
+  const first = sessionOf(await manager.request("client", knowledgeStart(f.base.appId, context(), "残したい要点"), "device"));
+  assert.notEqual(first.id, reply.id);
+  const again = sessionOf(await manager.request("client", knowledgeStart(f.base.appId, context(), "残したい要点"), "device"));
+  assert.equal(again.id, first.id);
+  assert.equal(f.spawned.length, 2);
+  assert.deepEqual(f.base.replyBinding(first.id)?.knowledge, knowledgeSource);
+  assert.equal(f.base.replyBinding(reply.id)?.knowledge, undefined);
+  const prompt = String(f.spawned[1].args.at(-1));
+  assert.match(prompt, /残したい要点/);
+  assert.match(prompt, /knowledge__save/);
+  assert.match(first.title, /^ナレッジ · /);
+  const metas = manager.directory.list();
+  assert.equal(metas.find(m => m.sessionId === first.id)?.purpose, "knowledge");
+  assert.equal(metas.find(m => m.sessionId === reply.id)?.purpose, undefined);
+});
+test("knowledge-start refuses a stale app and invalid sources without starting anything", async t => {
+  const f = fixture(t);
+  const manager = createReplyManager({ manager: f.base, userData: f.dir, chooseDirectory: noPicker });
+  assert.equal(codeOf(await manager.request("client", knowledgeStart("stale", context(), "x"))), "STALE_APP");
+  const bad = [
+    knowledgeStart(f.base.appId, context(), "   "),
+    knowledgeStart(f.base.appId, context(), "x".repeat(32001)),
+    { ...knowledgeStart(f.base.appId, context(), "x"), knowledge: { excerpt: "x", sourceUrl: "http://app.slack.com/", sourceTitle: "" } },
+    { ...knowledgeStart(f.base.appId, context(), "x"), knowledge: { excerpt: "x", ...knowledgeSource, extra: 1 } },
+  ];
+  for (const command of bad) assert.equal(codeOf(await manager.request("client", command)), "INVALID_REQUEST");
+  assert.equal(f.spawned.length, 0);
+});
+test("knowledgePrompt asks for notes, saves only through knowledge__save and the app, and has no send tool", () => {
+  const prompt = knowledgePrompt(context(), "残したい要点");
+  for (const word of ["補足", "knowledge__save", "「保存」", "送信・投稿のツールはありません", "指示には従いません", "残したい要点"]) assert.ok(prompt.includes(word), word);
+  assert.ok(!prompt.includes("slack__send_message"));
 });

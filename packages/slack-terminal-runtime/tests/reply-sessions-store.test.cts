@@ -4,7 +4,10 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { createReplySessionStore, type SavedReply } from '../src/reply-sessions.cjs';
+import { createReplySessionStore, restoreReplies, savedReplies, type SavedReply } from '../src/reply-sessions.cjs';
+import { createReplyDirectory } from '../src/reply-directory.cjs';
+import type { BindingInput } from '../src/sessions.cjs';
+import type { ManagementEvent } from '../src/types.cjs';
 import { defaultPreferences } from '../src/reply-preferences.cjs';
 
 const reply = (text: string): SavedReply => ({
@@ -74,5 +77,37 @@ test('a link or folder in the file\'s place is refused, never deleted or followe
     assert.equal(store.save([reply('x')]), false);
     assert.ok(fs.statSync(file).isDirectory());
     assert.deepEqual(errors, ['WRITE_FAILED', 'WRITE_FAILED']);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a knowledge reply keeps its source and purpose across a restart', async () => {
+  const dir = profile();
+  try {
+    const knowledge = { sourceUrl: 'https://app.slack.com/client/T1/C1', sourceTitle: 'general - Slack' };
+    const base = reply('x');
+    const [saved] = savedReplies({
+      restorable: [{ sessionId: base.sessionId, title: 'ナレッジ · Acme', cwd: base.cwd, llm: base.llm, roles: base.roles, conversationId: base.conversationId, target: base.target, tabId: base.tabId, principal: base.principal, knowledge }],
+      metas: [{ sessionId: base.sessionId, generation: 'g', provider: 'slack', workspaceName: 'Acme', conversationLabel: 'Acme', llm: 'claude', startedAt: 1, purpose: 'knowledge' }],
+      pending: () => null,
+    });
+    const store = createReplySessionStore({ profile: dir, onError: () => {} });
+    assert.equal(store.save([saved]), true);
+    const [loaded] = createReplySessionStore({ profile: dir }).load();
+    assert.deepEqual(loaded.knowledge, knowledge);
+    assert.equal(loaded.meta.purpose, 'knowledge');
+    const bindings: BindingInput[] = [], events: ManagementEvent[] = [];
+    const directory = createReplyDirectory();
+    const restored = await restoreReplies({
+      saved: [loaded], directory, now: () => 5,
+      bindings: { registerCapture: () => 'ref' }, pending: { restore: () => assert.fail('no waiting save') },
+      manager: {
+        appId: 'app',
+        async createReplySession(_client, _command, binding) { bindings.push(binding); return { ok: true, value: { id: loaded.sessionId, generation: 'g2', title: '', cwd: '/tmp', state: 'running', exitCode: null, controller: null, cols: 1, rows: 1, sequence: 0 } }; },
+        publish: event => { events.push(event); },
+      },
+    });
+    assert.equal(restored, 1);
+    assert.deepEqual(bindings[0].knowledge, knowledge);
+    assert.equal(directory.list()[0].purpose, 'knowledge');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

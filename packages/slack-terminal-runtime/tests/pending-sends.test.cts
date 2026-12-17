@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { createPendingSends } from '../src/pending-sends.cjs';
+import { createPendingSends, type PendingSendsOptions } from '../src/pending-sends.cjs';
 import { ATTACHMENT_MAX_BYTES, createAttachments, type PendingAttachment } from '../src/attachments.cjs';
 import { target } from './provider-harness.cjs';
 import type { DispatchCall, DispatchResult } from '../src/provider-dispatch.cjs';
@@ -14,7 +14,7 @@ const call = (sessionId = 's1', text = '下書き', provider: 'slack' | 'x' = 's
   toolName: provider === 'x' ? 'x__open_composer' : 'slack__send_message',
   arguments: { text },
 });
-function harness(result: () => Promise<DispatchResult> = async () => ({ ok: true, value: { content: [] } })) {
+function harness(result: () => Promise<DispatchResult> = async () => ({ ok: true, value: { content: [] } }), saveKnowledge?: PendingSendsOptions['saveKnowledge']) {
   const calls: DispatchCall[] = [], events: ManagementEvent[] = [];
   let id = 0, file = 0;
   const attachments = createAttachments({ newId: () => 'file-' + ++file });
@@ -24,6 +24,7 @@ function harness(result: () => Promise<DispatchResult> = async () => ({ ok: true
     now: () => 42,
     newId: () => 'send-' + ++id,
     attachments,
+    ...(saveKnowledge ? { saveKnowledge } : {}),
   });
   return { pending, calls, events, attachments };
 }
@@ -282,4 +283,39 @@ test('the LLM operation id is not saved, so an odd one cannot break saving', () 
   const send = h.pending.offer({ ...call(), operationId: 'x'.repeat(500) }, 'slack');
   assert.ok(send);
   assert.equal(Object.hasOwn(h.pending.saved('s1') ?? {}, 'operationId'), false);
+});
+
+const knowledgeCall = (text = '見出し\n要点'): DispatchCall => ({ binding: { sessionId: 'k1', target, tabId: 7 }, operationId: 'o', toolName: 'knowledge__save', arguments: { text } });
+test('a waiting knowledge save takes up to 32000 characters, no files, and saves instead of sending', async () => {
+  const saves: [string, string][] = [];
+  let created = true;
+  const h = harness(undefined, async (sessionId, text) => { saves.push([sessionId, text]); return { ok: true, created }; });
+  const file = { attachmentId: 'f', name: 'a.txt', path: '/tmp/a.txt', size: 1, sha256: 'a'.repeat(64), source: 'llm' as const };
+  const send = h.pending.offer(knowledgeCall(), 'slack', [file]);
+  assert.equal(send?.maxLength, 32000);
+  assert.equal(send?.maxAttachments, 0);
+  assert.deepEqual(send?.attachments, []);
+  assert.deepEqual(await h.pending.confirm('k1', send?.sendId ?? '', 'x'.repeat(32001)), { ok: false, code: 'TEXT_TOO_LONG' });
+  assert.equal((await h.pending.confirm('k1', send?.sendId ?? '', '直した本文')).ok, true);
+  assert.deepEqual(saves, [['k1', '直した本文']]);
+  assert.equal(h.calls.length, 0, 'nothing goes to the browser');
+  assert.deepEqual(h.events.at(-1), { type: 'send-result', sessionId: 'k1', sendId: send?.sendId, ok: true, code: null });
+  created = false;
+  const again = h.pending.offer(knowledgeCall(), 'slack');
+  await h.pending.confirm('k1', again?.sendId ?? '', '同じ本文');
+  assert.deepEqual(h.events.at(-1), { type: 'send-result', sessionId: 'k1', sendId: again?.sendId, ok: true, code: 'KNOWLEDGE_EXISTS' });
+  assert.deepEqual(h.pending.list(), []);
+});
+test('a failed knowledge save reports its code, and a restored one keeps the knowledge limit', async () => {
+  const h = harness(undefined, async () => ({ ok: false, code: 'KNOWLEDGE_FULL' }));
+  const send = h.pending.offer(knowledgeCall(), 'slack');
+  assert.deepEqual(await h.pending.confirm('k1', send?.sendId ?? '', '本文'), { ok: false, code: 'KNOWLEDGE_FULL' });
+  assert.deepEqual(h.events.at(-1), { type: 'send-result', sessionId: 'k1', sendId: send?.sendId, ok: false, code: 'KNOWLEDGE_FULL' });
+  const restored = h.pending.restore({ sessionId: 'k2', target, tabId: 7 }, { sendId: 's', provider: 'slack', toolName: 'knowledge__save', text: '本文', createdAt: 1, attempt: 0, files: [] });
+  assert.equal(restored.maxLength, 32000);
+  assert.equal(restored.maxAttachments, 0);
+  const none = harness();
+  const offered = none.pending.offer(knowledgeCall(), 'slack');
+  assert.deepEqual(await none.pending.confirm('k1', offered?.sendId ?? '', '本文'), { ok: false, code: 'KNOWLEDGE_UNAVAILABLE' });
+  assert.equal(none.calls.length, 0);
 });

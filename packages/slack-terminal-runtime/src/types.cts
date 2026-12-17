@@ -1,7 +1,7 @@
 // Browser-safe, type-only protocol model shared by the runtime, desktop renderer
 // and terminal extension. Keep this module free of Node or SDK types.
 import type { ReplyPreferences, ReplyProvider, ReplyRole } from "./reply-preferences-contracts.cjs";
-import type { KnowledgeDraft, KnowledgeIndexEntry } from "./knowledge-contracts.cjs";
+import type { KnowledgeDraft, KnowledgeIndexEntry, KnowledgeStart } from "./knowledge-contracts.cjs";
 export type { ReplyPreferences, ReplyProvider, ReplyRole };
 export type ReplyMessage = { ts: string; author: string; text: string };
 type Context = {
@@ -44,6 +44,8 @@ export type ReplyMeta = {
   provider: BoundTarget['provider'];
   workspaceName: string; conversationLabel: string;
   llm: Llm; startedAt: number; xMode?: 'reply' | 'quote' | 'post';
+  // Set for an LLM started from a message's bookmark to write a knowledge entry.
+  purpose?: 'knowledge';
   // Set when the reply was started again after a service restart.
   resumedAt?: number;
 };
@@ -65,6 +67,7 @@ export type Command = (
   | { op: "choose-directory"; requestId: string }
   | { op: "knowledge-save"; requestId: string; knowledge: KnowledgeDraft }
   | { op: "reply-start"; requestId: string; issuedAt: number; captureId: string; context: ReplyContext }
+  | { op: "knowledge-start"; requestId: string; issuedAt: number; captureId: string; context: ReplyContext; knowledge: KnowledgeStart }
   | { op: "workspace-folder"; requestId: string; cwd?: string; workspace: WorkspaceFolder }
   | { op: "create"; requestId: string; cwd: string; title: string; codexPrompt?: string; replyLlm?: Llm; replyRoles?: ReplyRole[] }
   | ({ op: "attach"; since?: number } & Target)

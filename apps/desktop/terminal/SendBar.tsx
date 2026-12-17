@@ -17,7 +17,12 @@ const NOT_SENT_COPY: Record<string, string> = {
   ATTACHMENTS_CHANGED: "添付ファイルが変わりました。確認し直してから送信してください。",
   EXTENSION_UPDATE_REQUIRED: "ファイルを送るには Chrome 拡張の更新が必要です。何も送っていません。",
 };
-export function sendResultMessage(ok: boolean, code: string | null, provider: PendingSend["provider"] | undefined): string {
+export const KNOWLEDGE_SAVED = "ナレッジに保存しました";
+export const KNOWLEDGE_EXISTS_COPY = "保存済みのナレッジです";
+// A knowledge LLM's entry waits in this panel like a send; 保存 writes it to knowledge.
+export const isKnowledgeSave = (send: Pick<PendingSend, "toolName">): boolean => send.toolName === "knowledge__save";
+export function sendResultMessage(ok: boolean, code: string | null, provider: PendingSend["provider"] | undefined, knowledge = false): string {
+  if (knowledge) return ok ? (code === "KNOWLEDGE_EXISTS" ? KNOWLEDGE_EXISTS_COPY : KNOWLEDGE_SAVED) : `ナレッジを保存できませんでした（${code ?? "UNKNOWN"}）`;
   if (ok) return provider === "x" ? X_COMPOSE_OPENED : provider === "gmail" ? GMAIL_SENT : SEND_OK;
   if (code === "OUTCOME_UNKNOWN") return OUTCOME_UNKNOWN_COPY;
   return (code && NOT_SENT_COPY[code]) ?? `送れませんでした（${code ?? "UNKNOWN"}）`;
@@ -48,6 +53,7 @@ export function SendBar({ send, busy, result, label, files, onConfirm, onCancel,
   onDetach(attachment: AttachmentView): Promise<string | null>;
 }) {
   const [text, setText] = useState(send.text);
+  const knowledge = isKnowledgeSave(send);
   // The panel stays up until the cancel request answers; ignore a second one meanwhile
   // (a ref, because two key presses can arrive before React re-renders). A failed
   // cancel leaves the panel up and can be retried.
@@ -107,12 +113,12 @@ export function SendBar({ send, busy, result, label, files, onConfirm, onCancel,
       }}
     >
       <div className="send-heading">
-        <strong id={headingId}>送信の確認{label ? ` · ${label} へ返信` : ""}</strong>
+        <strong id={headingId}>{knowledge ? `ナレッジの保存${label ? ` · ${label}` : ""}` : `送信の確認${label ? ` · ${label} へ返信` : ""}`}</strong>
         <span className={"send-count" + (over ? " over" : "")}>{text.length} / {send.maxLength}</span>
       </div>
       <div className="send-body">
         <textarea
-          aria-label="送信する本文"
+          aria-label={knowledge ? "保存するナレッジ" : "送信する本文"}
           value={text}
           readOnly={sending}
           onChange={event => setText(event.target.value)}
@@ -134,21 +140,21 @@ export function SendBar({ send, busy, result, label, files, onConfirm, onCancel,
           ))}
         </ul>
       )}
-      <div className="attachment-bar">
+      {!knowledge && <div className="attachment-bar">
         <button disabled={!attachable || sending || attached.length >= send.maxAttachments} onClick={() => { if (files) void files.choose().then(attach); }}>ファイルを追加</button>
         {attachable
           ? <span className="attachment-total">{attached.length} ファイル · {formatSize(total)} / {formatSize(send.maxAttachmentBytes)} · 最大{send.maxAttachments}ファイル</span>
           : <span className="attachment-note">{send.maxAttachments > 0 ? "このアプリではファイルを選べません" : `${SERVICE_NAMES[send.provider]} ではまだ添付できません`}</span>}
-      </div>
+      </div>}
       {fileError && <p className="attachment-error" role="alert">{fileError}</p>}
       {dragging && <div className="attachment-drop" aria-hidden="true">ここにドロップして添付</div>}
       {result && <p className="send-result" role="status">{result}</p>}
       <div className="send-footer">
-        <p className="send-hint">⌘Enterで送信 · escで取り消し</p>
+        <p className="send-hint">{knowledge ? "⌘Enterで保存" : "⌘Enterで送信"} · escで取り消し</p>
         <div className="send-actions">
           <button onClick={cancel} disabled={sending || cancelling}>取り消し</button>
           <button className="primary" onClick={confirm} disabled={disabled}>
-            {send.provider === "x" ? "Xの投稿画面を開く" : "送信"}
+            {knowledge ? "保存" : send.provider === "x" ? "Xの投稿画面を開く" : "送信"}
           </button>
         </div>
       </div>

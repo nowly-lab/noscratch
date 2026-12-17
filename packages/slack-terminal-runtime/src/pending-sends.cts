@@ -5,7 +5,10 @@
 // are read when 送信 is pressed and only if they still match what the user saw.
 import { sendLimit, type DispatchBinding, type DispatchCall, type DispatchResult } from './provider-dispatch.cjs';
 import { ATTACHMENT_MAX_BYTES, ATTACHMENT_MAX_FILES, attachmentsSupported, type Attachments, type PendingAttachment } from './attachments.cjs';
+import { KNOWLEDGE_SAVE_TOOL, KNOWLEDGE_TEXT_LIMIT } from './knowledge-contracts.cjs';
 import type { AttachmentView, ManagementEvent, PendingSend } from './types.cjs';
+// A knowledge LLM's entry waits here like a send; 保存 writes it to the knowledge store instead.
+export type KnowledgeSaveResult = { ok: true; created: boolean } | { ok: false; code: string };
 export type PendingSendsOptions = {
   dispatch(call: DispatchCall): Promise<DispatchResult>;
   emit(event: ManagementEvent): void;
@@ -14,6 +17,8 @@ export type PendingSendsOptions = {
   attachments: Attachments;
   // Holds off a service update from 送信 until the send settled; throws while an update is pending.
   beginWork?: () => () => void;
+  // Saves a confirmed knowledge entry for the session's bound workspace and source.
+  saveKnowledge?: (sessionId: string, text: string) => Promise<KnowledgeSaveResult>;
 };
 // A waiting send as it is kept across a service restart: the text, and each file by path and digest (never its bytes).
 export type SavedPending = {
@@ -43,8 +48,14 @@ const notSent = new Set(['EXTENSION_UPDATE_REQUIRED', 'UPLOAD_FAILED', 'NOT_READ
 const operationFor = (entry: Entry) => (entry.attempt ? `${entry.send.sendId}-r${entry.attempt}` : entry.send.sendId);
 const show = ({ sha256: _digest, ...visible }: PendingAttachment): AttachmentView => visible;
 const failure = (code: string): { ok: false; code: string } => ({ ok: false, code });
+const isKnowledge = (toolName: string): boolean => toolName === KNOWLEDGE_SAVE_TOOL;
+// What a waiting entry may hold: knowledge takes the store's text limit and never files.
+const limits = (provider: PendingSend['provider'], toolName: string) => {
+  const files = !isKnowledge(toolName) && attachmentsSupported(provider);
+  return { files, maxLength: isKnowledge(toolName) ? KNOWLEDGE_TEXT_LIMIT : sendLimit(provider), maxAttachments: files ? ATTACHMENT_MAX_FILES : 0, maxAttachmentBytes: files ? ATTACHMENT_MAX_BYTES : 0 };
+};
 const refusal = (error: unknown): string => `ATTACHMENT_${error instanceof Error ? error.message : 'NOT_FOUND'}`;
-export function createPendingSends({ dispatch, emit, now, newId, attachments, beginWork = () => () => {} }: PendingSendsOptions): PendingSends {
+export function createPendingSends({ dispatch, emit, now, newId, attachments, beginWork = () => () => {}, saveKnowledge }: PendingSendsOptions): PendingSends {
   const entries = new Map<string, Entry>();
   const publish = (sessionId: string, send: PendingSend | null) => emit({ type: 'pending-send', sessionId, send });
   const drop = (sessionId: string) => {
@@ -68,6 +79,15 @@ export function createPendingSends({ dispatch, emit, now, newId, attachments, be
     const sending: Entry = { ...entry, send: { ...entry.send, text, state: 'sending' } };
     entries.set(sessionId, sending);
     publish(sessionId, sending.send);
+    if (isKnowledge(entry.send.toolName)) {
+      let saved: KnowledgeSaveResult;
+      try { saved = saveKnowledge ? await saveKnowledge(sessionId, text) : failure('KNOWLEDGE_UNAVAILABLE'); }
+      catch { saved = failure('KNOWLEDGE_FAILED'); }
+      if (entries.get(sessionId) === sending) drop(sessionId);
+      const code = saved.ok ? (saved.created ? null : 'KNOWLEDGE_EXISTS') : saved.code;
+      emit({ type: 'send-result', sessionId, sendId, ok: saved.ok, code });
+      return saved.ok ? { ok: true, value: { content: [] } } : failure(saved.code);
+    }
     let call: DispatchCall = { ...entry.call, operationId: operationFor(entry), arguments: { ...entry.call.arguments, text } };
     if (entry.files.length) {
       let data: string[];
@@ -107,11 +127,11 @@ export function createPendingSends({ dispatch, emit, now, newId, attachments, be
       const sessionId = call.binding.sessionId;
       if (entries.get(sessionId)?.send.state === 'sending') return null;
       const text = typeof call.arguments.text === 'string' ? call.arguments.text : '';
-      const supported = attachmentsSupported(provider);
+      const { files: supported, maxLength, maxAttachments, maxAttachmentBytes } = limits(provider, call.toolName);
       const kept = supported ? files : [];
       const send: PendingSend = {
-        sendId: newId(), sessionId, provider, toolName: call.toolName, text, maxLength: sendLimit(provider), state: 'waiting', createdAt: now(),
-        attachments: kept.map(show), maxAttachments: supported ? ATTACHMENT_MAX_FILES : 0, maxAttachmentBytes: supported ? ATTACHMENT_MAX_BYTES : 0,
+        sendId: newId(), sessionId, provider, toolName: call.toolName, text, maxLength, state: 'waiting', createdAt: now(),
+        attachments: kept.map(show), maxAttachments, maxAttachmentBytes,
       };
       entries.set(sessionId, { send, call, files: kept, attempt: 0 });
       publish(sessionId, send);
@@ -120,7 +140,7 @@ export function createPendingSends({ dispatch, emit, now, newId, attachments, be
     async attach(sessionId, sendId, paths) {
       const before = waiting(sessionId, sendId);
       if (!('send' in before)) return before;
-      if (!attachmentsSupported(before.send.provider)) return failure('ATTACHMENT_UNSUPPORTED');
+      if (!limits(before.send.provider, before.send.toolName).files) return failure('ATTACHMENT_UNSUPPORTED');
       const added: PendingAttachment[] = [];
       for (const file of new Set(paths)) {
         try { added.push(await attachments.inspect(file, 'user', null)); }
@@ -175,12 +195,11 @@ export function createPendingSends({ dispatch, emit, now, newId, attachments, be
       };
     },
     restore(binding, saved) {
-      const supported = attachmentsSupported(saved.provider);
+      const { files: supported, maxLength, maxAttachments, maxAttachmentBytes } = limits(saved.provider, saved.toolName);
       const files = supported ? saved.files : [];
       const send: PendingSend = {
         sendId: saved.sendId, sessionId: binding.sessionId, provider: saved.provider, toolName: saved.toolName, text: saved.text,
-        maxLength: sendLimit(saved.provider), state: 'waiting', createdAt: saved.createdAt, attachments: files.map(show),
-        maxAttachments: supported ? ATTACHMENT_MAX_FILES : 0, maxAttachmentBytes: supported ? ATTACHMENT_MAX_BYTES : 0,
+        maxLength, state: 'waiting', createdAt: saved.createdAt, attachments: files.map(show), maxAttachments, maxAttachmentBytes,
       };
       const call: DispatchCall = { binding, toolName: saved.toolName, arguments: { text: saved.text } };
       entries.set(binding.sessionId, { send, call, files, attempt: saved.attempt });

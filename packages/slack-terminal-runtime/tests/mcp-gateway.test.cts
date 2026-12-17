@@ -41,7 +41,7 @@ const Specs = z.looseObject({
   }),
   components: z.looseObject({ securitySchemes: z.looseObject({ replyBearer: z.looseObject({ scheme: z.string() }) }) }),
 });
-async function setup(t: TestContext, options: Pick<McpGatewayOptions, 'pending' | 'attachments' | 'replyFolder' | 'knowledge'> = {}) {
+async function setup(t: TestContext, options: Pick<McpGatewayOptions, 'pending' | 'attachments' | 'replyFolder' | 'knowledge' | 'knowledgeSession'> = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gateway-sdk-'));
   const supervisor = await upstream();
   const live = new Map<string, ReplyBinding>();
@@ -422,4 +422,38 @@ test('knowledge tools read only the bound provider and workspace, even when the 
   // The provider is unreachable: its tools disappear, the knowledge tools stay.
   h.supervisor.connect = async () => { throw Error('provider down'); };
   assert.deepEqual((await client.listTools()).tools.map(x => x.name), ['knowledge__search', 'knowledge__read']);
+});
+
+// The bookmark's LLM: no send tools, one save tool whose call waits for 「保存」 in the Mac app.
+test('a knowledge session lists knowledge__save instead of send tools, and its save only waits for 保存', async t => {
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'gateway-knowledge-save-'));
+  t.after(() => fs.rmSync(profile, { recursive: true, force: true }));
+  const p = pendingDouble();
+  const h = await setup(t, { pending: p.pending, knowledge: createKnowledgeStore({ profile }), knowledgeSession: id => id === 'knowledge-A' });
+  const { client } = await h.connect(h.issue('knowledge-A').token);
+  assert.deepEqual((await client.listTools()).tools.map(x => x.name), ['slack__read_thread', 'knowledge__search', 'knowledge__read', 'knowledge__save']);
+  const refused = await client.callTool({ name: 'slack__send_message', arguments: { operationId: 'o', text: 'draft' } });
+  assert.equal(isError(refused), true);
+  assert.equal(resultCode(refused), 'CAPABILITY_UNAVAILABLE');
+  assert.equal(p.offers.length, 0);
+  const saved = await client.callTool({ name: 'knowledge__save', arguments: { operationId: 'o', text: '見出し\n要点と補足' } });
+  assert.equal(isError(saved), false);
+  const [first] = ToolText.parse(saved).content;
+  assert.match(first?.text ?? '', /「保存」/);
+  assert.equal(p.offers.length, 1);
+  assert.equal(p.offers[0]?.toolName, 'knowledge__save');
+  assert.equal(p.offers[0]?.arguments.text, '見出し\n要点と補足');
+  assert.deepEqual(p.offered[0], []);
+  for (const args of [{ text: ' ' }, { text: 'x'.repeat(32001) }, { text: 'x', attachments: ['a.txt'] }])
+    assert.equal(isError(await client.callTool({ name: 'knowledge__save', arguments: args })), true);
+  assert.equal(p.offers.length, 1);
+  assert.equal(h.supervisor.calls.length, 0);
+});
+test('a reply session neither lists nor calls knowledge__save', async t => {
+  const p = pendingDouble();
+  const h = await setup(t, { pending: p.pending, knowledgeSession: () => false });
+  const { client } = await h.connect(h.issue('session-A').token);
+  assert.ok(!(await client.listTools()).tools.some(x => x.name === 'knowledge__save'));
+  assert.equal(isError(await client.callTool({ name: 'knowledge__save', arguments: { text: 'x' } })), true);
+  assert.equal(p.offers.length, 0);
 });

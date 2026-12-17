@@ -23,7 +23,9 @@ import { loadPtySpawn } from './owned-children.cjs';
 import { connectable, type ProviderSupervisor } from './provider-client.cjs';
 import type { ServiceDescriptor } from './descriptor.cjs';
 import type { McpGateway } from './mcp-gateway.mjs';
-import { createKnowledgeStore } from './knowledge.cjs';
+import { createKnowledgeStore, knowledgeFailure } from './knowledge.cjs';
+import { KnowledgeDraft, KnowledgeWorkspaceId } from './knowledge-contracts.cjs';
+import type { KnowledgeSaveResult } from './pending-sends.cjs';
 import type { Llm, LlmReadiness, RuntimeDiagnostic, SpawnPty, SpawnReply } from './types.cjs';
 export type { Pty, PtyOptions, RuntimeDiagnostic } from './types.cjs';
 export type { ProviderSupervisor } from './provider-client.cjs';
@@ -137,8 +139,18 @@ export async function createRuntime({
     try { return await current.dispatch({...call,binding:{sessionId:live.sessionId,target:live.target,tabId:live.tabId}}); }
     finally { release(); }
   };
+  // A confirmed knowledge entry is saved for the reply's verified target and the page its bookmark was on.
+  const saveKnowledge = async (sessionId: string, text: string): Promise<KnowledgeSaveResult> => {
+    const live = base.replyBinding(sessionId);
+    if (!live?.knowledge) return {ok:false,code:'NOT_FOUND'};
+    const workspaceId = KnowledgeWorkspaceId.safeParse(live.target.workspaceId);
+    const draft = KnowledgeDraft.safeParse({provider:live.target.provider,workspaceId:workspaceId.success?workspaceId.data:null,text,...live.knowledge});
+    if (!draft.success) return {ok:false,code:'INVALID_REQUEST'};
+    try { const {created} = await knowledge.save(draft.data); return {ok:true,created}; }
+    catch (error) { return {ok:false,code:knowledgeFailure(error).code}; }
+  };
   const attachments = createAttachments({ newId: randomUUID });
-  const pending = createPendingSends({ dispatch: confirmSend, emit: event => manager.publish(event), now, newId: randomUUID, attachments, beginWork: () => manager.beginUpdateWork() });
+  const pending = createPendingSends({ dispatch: confirmSend, emit: event => manager.publish(event), now, newId: randomUUID, attachments, beginWork: () => manager.beginUpdateWork(), saveKnowledge });
   const replyControl = createReplyControl({ manager, directory, pending, focusTab: tab => {
     if (!connectable(providers)) throw Object.assign(Error('Browser not ready'), {code:'NOT_READY'});
     return createBoundProvider({supervisor:providers}).focusTab(tab);
@@ -190,7 +202,7 @@ export async function createRuntime({
         if (stopping) throw Error('STOPPED');
         if (connectable(providers)) {
           const {createMcpGateway}=await import('./mcp-gateway.mjs');
-          gateway=await createMcpGateway({supervisor:providers,bindings:replyBindings,pending,attachments,replyFolder:sessionId=>manager.list().find(session=>session.id===sessionId)?.cwd??null,ledger:createOperationLedger({profile}),beginUpdateWork:()=>manager.beginUpdateWork(),knowledge,activity:(id,type)=>{void manager.recordActivity(id,type,now());}});
+          gateway=await createMcpGateway({supervisor:providers,bindings:replyBindings,pending,attachments,replyFolder:sessionId=>manager.list().find(session=>session.id===sessionId)?.cwd??null,ledger:createOperationLedger({profile}),beginUpdateWork:()=>manager.beginUpdateWork(),knowledge,knowledgeSession:sessionId=>!!base.replyBinding(sessionId)?.knowledge,activity:(id,type)=>{void manager.recordActivity(id,type,now());}});
         }
         if (stopping) throw Error('STOPPED');
         const status = await server.start();

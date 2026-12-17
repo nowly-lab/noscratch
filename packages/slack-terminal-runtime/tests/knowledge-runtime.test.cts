@@ -125,6 +125,40 @@ test('a selection saved through the extension bridge is readable only by replies
   assert.equal((await fetch(endpoint, { headers: { Authorization: 'Bearer not-a-reply-token' } })).status, 401);
 });
 
+// The bookmark's LLM through the running service: it reads but cannot send, its knowledge__save
+// waits for 保存, and the confirmed entry lands in the bound workspace with the bookmark's page as source.
+test('a knowledge LLM saves only on 保存, into its own workspace, and a reply LLM then finds the entry', { timeout: 20000 }, async t => {
+  const { rt, tokens, endpoint } = await startRuntime(t);
+  const source = { sourceUrl: 'https://app.slack.com/client/T000001/C000001', sourceTitle: 'general - Slack' };
+  const credentialRef = rt.replyBindings.registerCapture({ target, tabId: 7, principal: 'owner', expiresAt: 1000 });
+  const started = await rt.manager.createReplySession('panel', { op: 'create', appId: rt.instanceId, requestId: 'knowledge', cwd: rt.profile, title: 'ナレッジ · Acme', codexPrompt: 'notes' }, { target, credentialRef, tabId: 7, knowledge: source }, 'owner');
+  const session = started.ok && started.value && 'id' in started.value ? started.value : assert.fail(JSON.stringify(started));
+  const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
+  const { StreamableHTTPClientTransport } = await import('@modelcontextprotocol/sdk/client/streamableHttp.js');
+  const client = new Client({ name: 'knowledge', version: '1' });
+  t.after(() => client.close());
+  await client.connect(new StreamableHTTPClientTransport(endpoint, { requestInit: { headers: { Authorization: `Bearer ${defined(tokens.at(-1), 'knowledge token')}` } } }));
+  const names = (await client.listTools()).tools.map(tool => tool.name);
+  assert.ok(names.includes('knowledge__save'));
+  assert.ok(!names.includes('slack__send_message'));
+  const store = createKnowledgeStore({ profile: rt.profile });
+  assert.equal(ToolText.parse(await client.callTool({ name: 'knowledge__save', arguments: { operationId: 'o', text: 'リリース手順\n補足: 金曜は避ける' } })).isError, false);
+  assert.deepEqual(store.search({}), [], 'nothing is saved before 保存');
+  const listed = rt.replyControl.list();
+  const waiting = listed.ok && listed.value && 'pending' in listed.value ? listed.value.pending : [];
+  assert.equal(waiting.length, 1);
+  assert.equal(waiting[0]?.maxLength, 32000);
+  assert.deepEqual(await rt.replyControl.confirm({ sessionId: session.id, sendId: defined(waiting[0], 'waiting save').sendId, text: 'リリース手順\n補足: 金曜は避ける' }), { ok: true, value: null });
+  const [entry] = store.search({});
+  assert.equal(entry?.provider, 'slack');
+  assert.equal(entry?.workspaceId, target.workspaceId);
+  assert.equal(entry?.sourceUrl, source.sourceUrl);
+  assert.equal(entry?.sourceTitle, source.sourceTitle);
+  const reply = await bindReply(t, rt, endpoint, tokens, 'reply', target);
+  assert.deepEqual(await reply.search(), [defined(entry, 'saved entry').id]);
+  assert.ok(!(await reply.client.listTools()).tools.some(tool => tool.name === 'knowledge__save'));
+});
+
 // The extension's own capture module (apps/browser-extension/terminal/knowledge-capture.ts), as the
 // worker uses it, transpiled here because this package's tests hold the runtime and the MCP client.
 type Click = { menuItemId: string; selectionText: string; frameId: number };

@@ -27,6 +27,16 @@ export const KnowledgeDraft = z.strictObject({
   sourceTitle: z.string().max(KNOWLEDGE_SOURCE_TITLE_LIMIT),
 });
 export type KnowledgeDraft = z.infer<typeof KnowledgeDraft>;
+// Where a knowledge LLM's entry comes from: the page the bookmark was pressed on.
+export const KnowledgeSource = z.strictObject({ sourceUrl: SourceUrl, sourceTitle: z.string().max(KNOWLEDGE_SOURCE_TITLE_LIMIT) });
+export type KnowledgeSource = z.infer<typeof KnowledgeSource>;
+// What the bookmark sends: the message text (or the part selected in it) and its page.
+export const KnowledgeStart = KnowledgeSource.extend({
+  excerpt: z.string().max(KNOWLEDGE_TEXT_LIMIT).refine(value => value.trim().length > 0, "excerpt required"),
+});
+export type KnowledgeStart = z.infer<typeof KnowledgeStart>;
+// The knowledge LLM's only saving tool; its call waits for 「保存」 in the Mac app.
+export const KNOWLEDGE_SAVE_TOOL = "knowledge__save";
 export const KnowledgeIndexEntry = z.strictObject({
   id: z.uuid(),
   title: z.string().min(1).max(KNOWLEDGE_TITLE_LIMIT),

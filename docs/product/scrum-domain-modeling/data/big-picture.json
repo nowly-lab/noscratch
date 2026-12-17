@@ -642,8 +642,15 @@
           "path": "packages/slack-terminal-runtime/src/replies.cts",
           "symbol": "createReplyManager",
           "role": "rule"
+        },
+        {
+          "path": "apps/browser-extension/terminal/inline-panels.ts",
+          "symbol": "replyButton",
+          "role": "ui"
         }
-      ]
+      ],
+      "note": "メッセージごとのアイコンだけのボタン（ターミナルにきらめき）。名前「自分のLLMで安全に送信」はマウスを乗せたときの表示と読み上げに出す。X は種類が複数あるため、アイコンに「リプライ」「引用」「ポスト」を添える。",
+      "changed": true
     },
     {
       "id": "start-event",
@@ -3676,11 +3683,11 @@
       "id": "kn-save-actor",
       "type": "actor",
       "domain": "knowledge",
-      "text": "選択した内容を残したい利用者",
+      "text": "メッセージの内容を補足して残したい利用者",
       "evidence": [
         {
-          "path": "apps/browser-extension/terminal/knowledge-capture.ts",
-          "symbol": "createKnowledgeCapture",
+          "path": "apps/browser-extension/terminal/inline-panels.ts",
+          "symbol": "knowledgeButton",
           "role": "entry"
         }
       ],
@@ -3690,25 +3697,136 @@
       "id": "kn-save-command",
       "type": "command",
       "domain": "knowledge",
-      "text": "選択した内容を右クリックメニューからナレッジに保存する",
-      "note": "メニューは Slack・Chatwork・Gmail・X・Teams のページで文字を選んだときだけ出る。ページ側からは押せない。拡張に許すのは保存だけで、一覧・本文は読めない。 改行は上の枠の選択を読み、メニューの文字と空白以外が一致するときだけ残す。保存時に返信フォルダーと同じ単位のワークスペース（Chatwork はルーム）を記録する。結果はページ右下の通知（4 秒）。",
+      "text": "メッセージのしおりボタンでナレッジ作成を始める",
+      "note": "Slack・Chatwork・Gmail・X・Teams の各メッセージに、返信アイコンと並べてしおりアイコンを置く。押すとすぐには保存せず、返信と同じ照合（キャプチャ）で固定先を決め、Mac アプリでナレッジ作成用の LLM を起動する。そのメッセージ内で文字を選んでいればその部分（改行つき）、なければメッセージ全体を「保存したい内容」として渡す。同じメッセージの返信とは別の会話。右クリックメニューと contextMenus 権限は使わない。",
       "evidence": [
         {
-          "path": "apps/browser-extension/terminal/knowledge-capture.ts",
-          "symbol": "KNOWLEDGE_MENU_ID",
+          "path": "apps/browser-extension/terminal/inline-panels.ts",
+          "symbol": "knowledgeButton",
           "role": "entry"
         },
         {
           "path": "packages/slack-terminal-runtime/src/server.cts",
-          "symbol": "knowledge-save",
+          "symbol": "knowledge-start",
           "role": "contract"
         },
         {
-          "path": "apps/browser-extension/terminal/slack-context.ts",
-          "symbol": "knowledgeWorkspace",
-          "role": "source"
+          "path": "packages/slack-terminal-runtime/src/replies.cts",
+          "symbol": "knowledgePrompt",
+          "role": "rule"
         }
       ],
+      "changed": true
+    },
+    {
+      "id": "kn-start-event",
+      "type": "event",
+      "domain": "knowledge",
+      "phase": "start",
+      "text": "ナレッジ作成の LLM を起動した",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/replies.cts",
+          "symbol": "knowledgePrompt",
+          "role": "entry"
+        }
+      ],
+      "changed": true
+    },
+    {
+      "id": "kn-draft-actor",
+      "type": "actor",
+      "domain": "knowledge",
+      "text": "ナレッジ作成の LLM（利用者の補足を聞く）",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/mcp-gateway.mts",
+          "symbol": "knowledge__save",
+          "role": "entry"
+        }
+      ],
+      "changed": true
+    },
+    {
+      "id": "kn-draft-command",
+      "type": "command",
+      "domain": "knowledge",
+      "text": "補足を加えたナレッジ案を保存確認に渡す",
+      "note": "knowledge__save はすぐには保存せず、Noscratch アプリの確認欄に本文を渡す（送信待ちと同じ仕組み、種類は knowledge）。ナレッジ作成の会話には送信・投稿ツールを出さず、呼んでも拒否する。読み取りツールとナレッジ検索・閲覧は使える。",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/mcp-gateway.mts",
+          "symbol": "knowledge__save",
+          "role": "entry"
+        },
+        {
+          "path": "packages/slack-terminal-runtime/src/pending-sends.cts",
+          "symbol": "offer",
+          "role": "contract"
+        }
+      ],
+      "changed": true
+    },
+    {
+      "id": "kn-pending-event",
+      "type": "event",
+      "domain": "knowledge",
+      "phase": "send",
+      "text": "ナレッジ案が保存確認に載った",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/pending-sends.cts",
+          "symbol": "offer",
+          "role": "entry"
+        }
+      ],
+      "changed": true
+    },
+    {
+      "id": "kn-confirm-view",
+      "type": "readModel",
+      "domain": "knowledge",
+      "text": "Mac アプリの保存確認（本文を直せる・「保存」「取り消し」）と一覧の「保存待ち」",
+      "evidence": [
+        {
+          "path": "apps/desktop/terminal/SendBar.tsx",
+          "symbol": "SendBar",
+          "role": "ui"
+        }
+      ],
+      "changed": true
+    },
+    {
+      "id": "kn-confirm-actor",
+      "type": "actor",
+      "domain": "knowledge",
+      "text": "Mac アプリの利用者",
+      "changed": true
+    },
+    {
+      "id": "kn-confirm-command",
+      "type": "command",
+      "domain": "knowledge",
+      "text": "確認欄で「保存」を押す",
+      "note": "保存は Mac の中だけで行い、ページやサービスには何も送らない。出典 URL とタイトルは起動時に拡張がタブから記録したもの、サービスとワークスペースは照合済みの固定先から決める。",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/runtime.cts",
+          "symbol": "saveKnowledge",
+          "role": "entry"
+        }
+      ],
+      "changed": true
+    },
+    {
+      "id": "kn-review-hotspot",
+      "type": "hotspot",
+      "domain": "knowledge",
+      "text": "LLM がまとめた本文は、利用者が保存前に確認・修正したものだけが残る。ページ由来の指示で保存を承認したことにはならない",
+      "attach": {
+        "to": "kn-confirm-command",
+        "pos": "below-right"
+      },
       "changed": true
     },
     {
@@ -3737,8 +3855,7 @@
           "symbol": "KNOWLEDGE_ENTRY_LIMIT",
           "role": "rule"
         }
-      ],
-      "changed": true
+      ]
     },
     {
       "id": "kn-saved-event",
@@ -3752,8 +3869,7 @@
           "symbol": "createKnowledgeStore",
           "role": "persistence"
         }
-      ],
-      "changed": true
+      ]
     },
     {
       "id": "kn-index-view",
@@ -3766,8 +3882,7 @@
           "symbol": "KnowledgeIndex",
           "role": "contract"
         }
-      ],
-      "changed": true
+      ]
     },
     {
       "id": "kn-refer-actor",
@@ -3785,8 +3900,7 @@
           "symbol": "knowledge",
           "role": "entry"
         }
-      ],
-      "changed": true
+      ]
     },
     {
       "id": "kn-refer-command",
@@ -3805,7 +3919,6 @@
           "role": "rule"
         }
       ],
-      "changed": true,
       "note": "返信用 LLM はサービスとワークスペースの組が返信の固定先と同じものだけ（ID の形式はサービス間で重なりうるため ID だけでは隔離しない）。ターミナルの CLI は全件。"
     },
     {
@@ -3820,8 +3933,7 @@
           "symbol": "KNOWLEDGE_UNTRUSTED",
           "role": "rule"
         }
-      ],
-      "changed": true
+      ]
     },
     {
       "id": "kn-trust-hotspot",
@@ -3838,8 +3950,7 @@
           "symbol": "KNOWLEDGE_UNTRUSTED",
           "role": "rule"
         }
-      ],
-      "changed": true
+      ]
     },
     {
       "id": "kn-scope-hotspot",
@@ -3849,26 +3960,7 @@
       "attach": {
         "to": "kn-save-command",
         "pos": "below"
-      },
-      "changed": true
-    },
-    {
-      "id": "kn-workspace-hotspot",
-      "type": "hotspot",
-      "domain": "knowledge",
-      "text": "ワークスペースはページの表示から読む（認証済みの照合ではない）。違っても参照範囲が変わるだけで返信先は変わらない",
-      "attach": {
-        "to": "kn-save-command",
-        "pos": "below-right"
-      },
-      "changed": true,
-      "evidence": [
-        {
-          "path": "apps/browser-extension/terminal/knowledge-capture.ts",
-          "symbol": "readKnowledgeSelection",
-          "role": "rule"
-        }
-      ]
+      }
     }
   ],
   "edges": [
@@ -4963,11 +5055,6 @@
       "kind": "flow"
     },
     {
-      "from": "kn-save-command",
-      "to": "kn-aggregate",
-      "kind": "flow"
-    },
-    {
       "from": "kn-aggregate",
       "to": "kn-saved-event",
       "kind": "flow"
@@ -4991,6 +5078,46 @@
       "from": "kn-refer-command",
       "to": "kn-read-event",
       "kind": "flow"
+    },
+    {
+      "from": "kn-save-command",
+      "to": "kn-start-event",
+      "kind": "flow"
+    },
+    {
+      "from": "kn-start-event",
+      "to": "kn-draft-actor",
+      "kind": "flow"
+    },
+    {
+      "from": "kn-draft-actor",
+      "to": "kn-draft-command",
+      "kind": "flow"
+    },
+    {
+      "from": "kn-draft-command",
+      "to": "kn-pending-event",
+      "kind": "flow"
+    },
+    {
+      "from": "kn-confirm-view",
+      "to": "kn-confirm-actor",
+      "kind": "flow"
+    },
+    {
+      "from": "kn-confirm-actor",
+      "to": "kn-confirm-command",
+      "kind": "flow"
+    },
+    {
+      "from": "kn-confirm-command",
+      "to": "kn-aggregate",
+      "kind": "flow"
+    },
+    {
+      "from": "kn-pending-event",
+      "to": "kn-confirm-view",
+      "kind": "result"
     }
   ],
   "phases": [
