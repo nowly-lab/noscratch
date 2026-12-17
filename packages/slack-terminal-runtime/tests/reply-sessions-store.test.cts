@@ -111,3 +111,29 @@ test('a knowledge reply keeps its source and purpose across a restart', async ()
     assert.equal(directory.list()[0].purpose, 'knowledge');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+// A waiting send is restored only into a session of its own kind: a save into a knowledge LLM,
+// a provider send into a reply. A hand-edited file cannot make a knowledge LLM send to Slack.
+test('a waiting send of the other kind is dropped on restore', async () => {
+  const knowledge = { sourceUrl: 'https://app.slack.com/client/T1/C1', sourceTitle: 'general - Slack' };
+  const save = { sendId: randomUUID(), provider: 'slack' as const, toolName: 'knowledge__save', text: 's', createdAt: 1, attempt: 0, files: [] };
+  const cases: { reply: SavedReply; restored: string[] }[] = [
+    { reply: { ...reply('send'), knowledge, meta: { ...reply('x').meta, purpose: 'knowledge' } }, restored: [] },
+    { reply: { ...reply('send'), knowledge, meta: { ...reply('x').meta, purpose: 'knowledge' }, pending: save }, restored: ['knowledge__save'] },
+    { reply: { ...reply('send'), pending: save }, restored: [] },
+    { reply: reply('send'), restored: ['slack__send_message'] },
+  ];
+  for (const { reply: saved, restored } of cases) {
+    const tools: string[] = [];
+    await restoreReplies({
+      saved: [saved], directory: createReplyDirectory(), now: () => 5,
+      bindings: { registerCapture: () => 'ref' }, pending: { restore: (_binding, waiting) => { tools.push(waiting.toolName); return assert.fail('restored'); } },
+      manager: {
+        appId: 'app',
+        async createReplySession() { return { ok: true, value: { id: saved.sessionId, generation: 'g2', title: '', cwd: '/tmp', state: 'running', exitCode: null, controller: null, cols: 1, rows: 1, sequence: 0 } }; },
+        publish: () => {},
+      },
+    }).catch(() => {});
+    assert.deepEqual(tools, restored, saved.pending?.toolName);
+  }
+});

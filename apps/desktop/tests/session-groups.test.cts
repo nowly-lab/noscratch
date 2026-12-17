@@ -63,3 +63,10 @@ test('the notice counts the replies that came back after the restart', () => {
   assert.equal(resumedNotice([session('a', 'g2')], [{ ...meta('a', 'slack', 1, 'g1'), resumedAt: 5 }]), null, 'a meta from another generation does not count');
   assert.equal(resumedNotice([{ ...session('a'), state: 'exited' }], [{ ...meta('a', 'slack', 1), resumedAt: 5 }]), null, 'a resume that ended at once (its conversation was gone) does not count');
 });
+
+test('a knowledge LLM is named as such, so it never reads like the reply of the same message', () => {
+  const replyName = member(loadModule(path.resolve(__dirname, '../terminal/session-groups.ts')), 'replyName');
+  const reply = meta('#general', 'slack', 1);
+  assert.equal(replyName(reply), '#general · Acme 開発');
+  assert.equal(replyName({ ...reply, purpose: 'knowledge' }), 'ナレッジ · #general · Acme 開発');
+});

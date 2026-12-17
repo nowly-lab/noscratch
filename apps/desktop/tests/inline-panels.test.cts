@@ -6,7 +6,7 @@ import { contentScriptSource } from '../../browser-extension/terminal/content-sc
 import { callable, globalValue, instance, shape, toCallable } from './helpers/typed-loaders-a.cjs';
 // Messages sent by the status chip content script, the controller it exposes and its card states
 // are validated where these tests read them.
-const Message=z.object({type:z.string(),panelId:z.unknown().optional(),key:z.unknown().optional(),context:z.object({messageTs:z.unknown().optional()}).optional(),knowledge:z.object({excerpt:z.unknown()}).optional()});
+const Message=z.object({type:z.string(),panelId:z.unknown().optional(),key:z.unknown().optional(),context:z.object({messageTs:z.unknown().optional()}).optional(),knowledge:z.object({excerpt:z.string()}).optional()});
 type Message=z.infer<typeof Message>;
 const messageTs=(m:Message)=>shape(z.object({messageTs:z.unknown().optional()}),m.context).messageTs;
 const Panels=z.object({create:callable});
@@ -124,6 +124,15 @@ test('a selection inside the message becomes the excerpt; one outside it is igno
  Object.defineProperty(h.w,'getSelection',{configurable:true,value:()=>({isCollapsed:false,anchorNode:inside,focusNode:inside,toString:()=>'  選んだ部分 '})});
  await h.click(h.bookmark(h.a));await h.click(h.bookmark(h.b));
  assert.deepEqual(h.calls.filter(m=>m.type==='inline:open').map(m=>m.knowledge?.excerpt),['選んだ部分','Message 1710000001.000001']);
+});
+// The runtime counts 32,000 UTF-16 units; an emoji is two. The excerpt is cut to fit, never mid-emoji.
+test('a long selection with emoji is cut to the runtime limit without splitting an emoji',async t=>{
+ const h=await fixture(t);const inside=instance(h.a.querySelector('.text'),h.w.Element).firstChild;
+ const text='a'+'😀'.repeat(20000);
+ Object.defineProperty(h.w,'getSelection',{configurable:true,value:()=>({isCollapsed:false,anchorNode:inside,focusNode:inside,toString:()=>text})});
+ await h.click(h.bookmark(h.a));
+ const excerpt=z.string().parse(h.calls.find(m=>m.type==='inline:open')?.knowledge?.excerpt);
+ assert.equal(excerpt.length,31999);assert.ok(excerpt.endsWith('😀'));
 });
 test('a forged bookmark click starts nothing',async t=>{
  const h=await fixture(t);h.element(h.bookmark(h.a)).click();await new Promise(r=>setImmediate(r));assert.equal(h.calls.filter(m=>m.type==='inline:open').length,0);

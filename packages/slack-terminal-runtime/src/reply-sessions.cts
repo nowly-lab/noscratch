@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { BoundTarget } from './reply-contracts.cjs';
 import { Role } from './reply-preferences-contracts.cjs';
-import { KnowledgeSource } from './knowledge-contracts.cjs';
+import { KNOWLEDGE_SAVE_TOOL, KnowledgeSource } from './knowledge-contracts.cjs';
 import type { ReplyBindings } from './reply-bindings.cjs';
 import type { ReplyDirectory } from './reply-directory.cjs';
 import type { PendingSends, SavedPending } from './pending-sends.cjs';
@@ -127,7 +127,8 @@ export async function restoreReplies({ saved, manager, bindings, pending, direct
       const meta: ReplyMeta = { ...reply.meta, sessionId: value.id, generation: value.generation, llm: reply.llm, resumedAt: now() };
       directory.record(meta);
       manager.publish({ type: 'reply-meta', meta });
-      if (reply.pending) pending.restore({ sessionId: value.id, target: reply.target, tabId: reply.tabId }, reply.pending);
+      // Only a waiting send of the session's own kind: a save for a knowledge LLM, a provider send for a reply.
+      if (reply.pending && (reply.pending.toolName === KNOWLEDGE_SAVE_TOOL) === !!reply.knowledge) pending.restore({ sessionId: value.id, target: reply.target, tabId: reply.tabId }, reply.pending);
       restored++;
     } catch (error) {
       console.error('[noscratch-runtime] Saved reply did not resume', error instanceof Error ? error.message : String(error));

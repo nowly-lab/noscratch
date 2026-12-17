@@ -42,8 +42,10 @@ export function relativeAge(startedAt: number, now: number): string {
 }
 
 // "#design · Acme 開発"; the workspace is omitted when it is the label itself.
+// A knowledge LLM says so, so it never reads like the reply of the same message.
 export const replyName = (meta: ReplyMeta): string =>
-  meta.workspaceName && meta.workspaceName !== meta.conversationLabel ? `${meta.conversationLabel} · ${meta.workspaceName}` : meta.conversationLabel;
+  (meta.purpose === "knowledge" ? "ナレッジ · " : "") +
+  (meta.workspaceName && meta.workspaceName !== meta.conversationLabel ? `${meta.conversationLabel} · ${meta.workspaceName}` : meta.conversationLabel);
 
 // The row's second line: LLM, whether it came back after a restart, and its age (or that it ended).
 export function rowDetail(session: Session, meta: ReplyMeta | null, now: number): string {

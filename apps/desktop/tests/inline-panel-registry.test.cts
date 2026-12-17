@@ -209,11 +209,11 @@ test('a replaced session at the same key is not deleted by a snapshot of the old
 const titled={...page,tab:{id:7,url:'https://app.slack.com/client/T123456/C123456',title:'general - Slack'}};
 const knowledgeOpen=(excerpt='残したい要点')=>({...open(),knowledge:{excerpt}});
 test('a bookmark starts knowledge-start with the page as source, separate from the reply on the same message',async()=>{
- const h=fixture(),raw:unknown[]=[];const original=h.connection.request;h.connection.request=async c=>{raw.push(c);return original.call(h.connection,c);};
+ const h=fixture(),raw:Record<string,string|number|object>[]=[];const original=h.connection.request;h.connection.request=async c=>{raw.push(z.record(z.string(),z.union([z.string(),z.number(),z.object({}).loose()])).parse(c));return original.call(h.connection,c);};
  const r=load().createInlineRegistry({...h.deps,bootstrap:async()=>({runtimeVersion:'0.6.12',instanceId:'runtime',endpoint:'ws://127.0.0.1:123/terminal',publicKey:'key',deviceToken:'private-device-token'})});
  const reply=shape(Opened,await r.handle(open(),titled)),knowledge=shape(Opened,await r.handle(knowledgeOpen(),titled));
  assert.equal(reply.status,'ready');assert.equal(knowledge.status,'ready');assert.notEqual(knowledge.key,reply.key);assert.notEqual(knowledge.sessionId,reply.sessionId);
- const started=raw.map(c=>shape(z.object({op:z.unknown(),knowledge:z.unknown().optional()}),c)).filter(c=>c.op==='knowledge-start');
+ const started=raw.map(c=>shape(z.object({op:z.string(),knowledge:z.object({excerpt:z.string(),sourceUrl:z.string(),sourceTitle:z.string()}).optional()}),c)).filter(c=>c.op==='knowledge-start');
  assert.equal(started.length,1);assert.deepEqual(started[0]?.knowledge,{excerpt:'残したい要点',sourceUrl:'https://app.slack.com/client/T123456/C123456',sourceTitle:'general - Slack'});
  assert.equal(shape(Opened,await r.handle(knowledgeOpen(),titled)).key,knowledge.key);
  assert.equal(raw.filter(c=>shape(Command,c).op==='knowledge-start').length,1,'the running knowledge LLM is reused');

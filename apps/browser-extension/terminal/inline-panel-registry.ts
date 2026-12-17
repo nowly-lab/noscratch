@@ -165,7 +165,7 @@ export function createInlineRegistry(deps:Dependencies){
       const start={appId:c.connection.identity.appId,requestId:message.requestId,issuedAt:message.issuedAt,captureId:message.captureId,context:message.context};
       let result;
       if(message.knowledge){
-       // The bookmark's source is the page it was pressed on; the runtime checks the URL again.
+       // The bookmark's source is the page it was pressed on; the runtime accepts only https URLs.
        if(!atLeast(c.bootstrap.runtimeVersion,KNOWLEDGE_RUNTIME))fail('UPGRADE_REQUIRED');
        result=await c.connection.request({op:'knowledge-start',...start,knowledge:{excerpt:message.knowledge.excerpt,sourceUrl:pageUrl,sourceTitle:(sender.tab?.title??'').slice(0,200)}});
       }else result=await c.connection.request({op:'reply-start',...start});

@@ -74,7 +74,7 @@ const inlineRegistry=createInlineRegistry({
 });
 const inlineFailure=(error:object|string)=>{
  const raw=error instanceof Error?error.message:String(error),code=/^[A-Z_]{2,64}$/.test(raw)?raw:'INLINE_FAILED';
- return {code,message:code==='UPGRADE_REQUIRED'?'Noscratchアプリを更新してから、メッセージの「自分のLLMで安全に送信」を押してください。':code==='TARGET_MISMATCH'?'対象の表示または接続が変わりました。メッセージの「自分のLLMで安全に送信」から開き直してください。':code==='OUTCOME_UNKNOWN'?'応答を確認できません。入力は再送されません。':terminalConnectionFailure(code).error};
+ return {code,message:code==='UPGRADE_REQUIRED'?'Noscratchアプリを更新してから、メッセージのボタンをもう一度押してください。':code==='TARGET_MISMATCH'?'対象の表示または接続が変わりました。メッセージのボタンから開き直してください。':code==='OUTCOME_UNKNOWN'?'応答を確認できません。入力は再送されません。':terminalConnectionFailure(code).error};
 };
 chrome.tabs.onRemoved.addListener(tabId=>inlineRegistry.invalidateTab(tabId));
 chrome.tabs.onUpdated.addListener((tabId,info)=>{if(info.status==='loading')inlineRegistry.invalidateTab(tabId);});

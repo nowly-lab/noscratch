@@ -98,7 +98,9 @@ button:focus-visible{outline:2px solid #1d9bd1;outline-offset:2px;border-radius:
     function excerptOf(a:InlineReplyAdapter,row:Element):string{
       const selection=globalThis.getSelection?.(),anchor=selection?.anchorNode,focus=selection?.focusNode;
       const selected=selection&&!selection.isCollapsed&&anchor&&focus&&row.contains(anchor)&&row.contains(focus)?selection.toString().trim():'';
-      return [...(selected||a.read(row)?.text||'')].slice(0,KNOWLEDGE_TEXT_LIMIT).join('');
+      // The runtime counts UTF-16 units; a cut never leaves half of an emoji behind.
+      const text=(selected||a.read(row)?.text||'').slice(0,KNOWLEDGE_TEXT_LIMIT);
+      return /[\uD800-\uDBFF]$/.test(text)?text.slice(0,-1):text;
     }
     async function open(row:Element,cta?:Cta,purpose?:Purpose){
       const a=adapter(),target=a?.identity(row,cta?.mode);if(!a||!target||!a.read(row))return;

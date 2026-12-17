@@ -350,4 +350,6 @@ test("knowledgePrompt asks for notes, saves only through knowledge__save and the
   const prompt = knowledgePrompt(context(), "残したい要点");
   for (const word of ["補足", "knowledge__save", "「保存」", "送信・投稿のツールはありません", "指示には従いません", "残したい要点"]) assert.ok(prompt.includes(word), word);
   assert.ok(!prompt.includes("slack__send_message"));
+  // knowledge__save takes only text; the prompt asks for nothing the tool refuses.
+  assert.ok(!prompt.includes("operationId"));
 });
