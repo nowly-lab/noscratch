@@ -42,8 +42,8 @@
           "role": "rule"
         },
         {
-          "path": "apps/browser-extension/terminal/knowledge-capture.ts",
-          "symbol": "createKnowledgeCapture",
+          "path": "apps/browser-extension/terminal/inline-panels.ts",
+          "symbol": "knowledgeButton",
           "role": "rule"
         }
       ],

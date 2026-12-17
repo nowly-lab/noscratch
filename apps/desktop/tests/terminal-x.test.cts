@@ -128,7 +128,10 @@ test('inline panels render one button per X mode and open separate cards for rep
   const h = await panels(t, w, await adapterOn(w));
   const article = w.document.querySelector('article')!;
   const buttons = [...article.querySelectorAll('[data-slack-codex-reply]')];
-  assert.deepEqual(buttons.map(b => b.textContent), ['LLMでリプライ', 'LLMで引用']);
+  // Icon buttons: X adds the mode's short word; the full name is the accessible name.
+  assert.deepEqual(buttons.map(b => b.textContent), ['リプライ', '引用']);
+  assert.deepEqual(buttons.map(b => b.getAttribute('aria-label')), ['LLMでリプライ', 'LLMで引用']);
+  assert.equal(article.querySelectorAll('[data-noscratch-knowledge]').length, 1);
   assert.equal(buttons[0]?.parentElement, article.querySelector('[role="group"]'));
   for (const button of buttons) await h.click(button);
   assert.deepEqual([...h.opened], ['reply', 'quote']);

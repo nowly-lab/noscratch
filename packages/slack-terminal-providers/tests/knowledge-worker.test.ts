@@ -1,7 +1,7 @@
 import {afterEach,expect,test,vi} from 'vitest';
 afterEach(()=>{vi.unstubAllGlobals();vi.resetModules();vi.restoreAllMocks();});
-// The actual worker with a synthetic chrome: the knowledge menu registers when the menus API is
-// there, and its absence turns off only this feature (the worker still answers messages).
+// The actual worker with a synthetic chrome. Knowledge starts from each message's bookmark now,
+// so the worker never registers a context menu, even when Chrome offers the menus API.
 function stubChrome(contextMenus:object|undefined){
  const messageListeners:unknown[]=[],event={addListener:vi.fn()};
  vi.stubGlobal('chrome',{
@@ -16,46 +16,23 @@ function stubChrome(contextMenus:object|undefined){
  return {messageListeners};
 }
 const settle=()=>new Promise(resolve=>setTimeout(resolve,10));
-type StubbedRuntime={chrome:{runtime:{lastError?:{message:string}}}};
-// Chrome's menus API: every version takes a callback (errors in runtime.lastError during it); only
-// Chrome 123+ also returns a promise when the callback is left out. Chrome 116-122 returns undefined.
-function menus(items:Map<string,object>,clickListeners:unknown[],promises:boolean){
- const runtime=()=>(globalThis as unknown as StubbedRuntime).chrome.runtime;
- const answer=(error:string|undefined,done:(()=>void)|undefined)=>{
-  if(done){if(error)runtime().lastError={message:error};done();runtime().lastError=undefined;return undefined;}
-  if(promises)return error?Promise.reject(Error(error)):Promise.resolve();
-  return undefined;
- };
- return {
-  update:vi.fn((id:string,_props:object,done?:()=>void)=>answer(items.has(id)?undefined:`Cannot find menu item with id ${id}`,done)),
-  create:vi.fn((item:{id:string},done?:()=>void)=>{items.set(item.id,item);return answer(undefined,done);}),
-  remove:vi.fn(),removeAll:vi.fn(),
-  onClicked:{addListener:(fn:unknown)=>clickListeners.push(fn)},
- };
-}
 
-test.each([['Chrome 123+ (promises)',true],['Chrome 116-122 (callbacks only)',false]])('with the menus API on %s the actual worker registers exactly its own selection menu and a click listener',async(_name,promises)=>{
- const items=new Map<string,object>(),clickListeners:unknown[]=[];
- const contextMenus=menus(items,clickListeners,promises);
+test('the actual worker never touches the menus API and still answers messages',async()=>{
+ const contextMenus={create:vi.fn(),update:vi.fn(),remove:vi.fn(),removeAll:vi.fn(),onClicked:{addListener:vi.fn()}};
  const errors=vi.spyOn(console,'error').mockImplementation(()=>{});
  const {messageListeners}=stubChrome(contextMenus);
  await import('../../../apps/browser-extension/terminal/worker.js');
  await settle();
- expect([...items.keys()]).toEqual(['noscratch-knowledge-save']);
- expect(items.get('noscratch-knowledge-save')).toMatchObject({title:'Noscratchのナレッジに保存',contexts:['selection']});
- expect((items.get('noscratch-knowledge-save') as {documentUrlPatterns:string[]}).documentUrlPatterns).toHaveLength(6);
- expect(clickListeners).toHaveLength(1);
- expect(contextMenus.remove).not.toHaveBeenCalled();
- expect(contextMenus.removeAll).not.toHaveBeenCalled();
+ for(const fn of [contextMenus.create,contextMenus.update,contextMenus.remove,contextMenus.removeAll,contextMenus.onClicked.addListener])expect(fn).not.toHaveBeenCalled();
  expect(messageListeners.length).toBeGreaterThan(0);
  expect(errors.mock.calls.map(call=>String(call[0])).filter(text=>text.includes('ナレッジ'))).toEqual([]);
 });
 
-test('without the menus API the actual worker keeps answering messages and logs only a fixed message',async()=>{
- const errors=vi.spyOn(console,'error').mockImplementation(()=>{});
- const {messageListeners}=stubChrome(undefined);
- await import('../../../apps/browser-extension/terminal/worker.js');
- await settle();
- expect(messageListeners.length).toBeGreaterThan(0);
- expect(errors.mock.calls.map(call=>String(call[0])).filter(text=>text.includes('ナレッジ'))).toEqual(['Noscratchのナレッジ保存メニューを登録できませんでした。拡張を再読み込みしてください。']);
+test('the extension manifest no longer asks for the contextMenus permission',async()=>{
+ const {readFile}=await import('node:fs/promises'),{resolve}=await import('node:path');
+ // vitest runs from this package (its test environment gives no file: import.meta.url).
+ const source=await readFile(resolve(process.cwd(),'../../apps/desktop/build-terminal-extension.mts'),'utf8');
+ const permissions=/permissions: \[([^\]]*)\]/.exec(source)?.[1]??'';
+ expect(permissions).toContain('"scripting"');
+ expect(permissions).not.toContain('contextMenus');
 });

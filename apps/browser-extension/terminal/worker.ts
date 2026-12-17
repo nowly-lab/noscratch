@@ -12,7 +12,6 @@ import {createPermissions} from './permissions.js';
 import { executeRequest, captureExecutionTarget } from './execute.js';
 import {createCatalogStatus} from './catalog.js';
 import {focusTabResult} from './reply-tabs.js';
-import {createKnowledgeCapture,knowledgeScripting,registerKnowledgeMenu} from './knowledge-capture.js';
 const gate=createWorkGate();
 let starting: Promise<void> | undefined;
 async function ensureOffscreen() {
@@ -87,15 +86,6 @@ const permissions=createPermissions({
 });
 const requestReply:Parameters<typeof createReplySettings>[0]['request']=async command=>{const b=await productBridge().bootstrap(),c=await connectTerminal(b);try{return await c.request({...command,appId:c.identity.appId});}finally{c.close();}};
 const replySettings=createReplySettings({extensionId:chrome.runtime.id,popupUrl:chrome.runtime.getURL('popup.html'),onboardingUrl:chrome.runtime.getURL('onboarding.html'),request:requestReply});
-// Selected text saved as knowledge from the context menu; the save goes to the service like a reply request.
-// Unexpected failures are logged by fixed message only, like the side panel's.
-const KNOWLEDGE_REPORTS={KNOWLEDGE_MENU_FAILED:'Noscratchのナレッジ保存メニューを登録できませんでした。拡張を再読み込みしてください。',KNOWLEDGE_MENU_UPDATE_FAILED:'Noscratchのナレッジ保存メニューを更新できませんでした。',KNOWLEDGE_SAVE_FAILED:'Noscratchのナレッジ保存で予期しないエラーが起きました。'} as const;
-const reportKnowledge=(code:keyof typeof KNOWLEDGE_REPORTS)=>console.error(KNOWLEDGE_REPORTS[code]);
-// Callbacks, not promises: contextMenus returns promises only from Chrome 123 (minimum is 116).
-// The update error text is matched only to tell a missing item from a failure; it is never shown.
-const knowledgeCapture=createKnowledgeCapture({report:reportKnowledge,menus:{update:(id,props)=>new Promise<void>((resolve,reject)=>{chrome.contextMenus.update(id,props,()=>{const error=chrome.runtime.lastError;if(error)reject(Error(error.message??'MENU_UPDATE_FAILED'));else resolve();});}),create:item=>new Promise<void>((resolve,reject)=>{chrome.contextMenus.create(item,()=>{if(chrome.runtime.lastError)reject(Error('MENU_CREATE_FAILED'));else resolve();});})},request:command=>gate.run(async()=>{const b=await productBridge().bootstrap(),c=await connectTerminal(b);try{return await c.request({...command,appId:c.identity.appId});}finally{c.close();}}),...knowledgeScripting(chrome.scripting)});
-// Without the menus API (permission missing) only this feature is off; replies keep working.
-if(chrome.contextMenus)registerKnowledgeMenu({onInstalled:chrome.runtime.onInstalled,onStartup:chrome.runtime.onStartup,onClicked:chrome.contextMenus.onClicked},knowledgeCapture,reportKnowledge);else reportKnowledge('KNOWLEDGE_MENU_FAILED');
 const setup=createSetupCoordinator({extensionId:chrome.runtime.id,popupUrl:chrome.runtime.getURL('popup.html'),onboardingUrl:chrome.runtime.getURL('onboarding.html'),read:provider=>requestReply({op:'reply-readiness',provider}),tabs:{query:()=>chrome.tabs.query({}),create:async url=>{await chrome.tabs.create({url});},update:async(id,url)=>{await chrome.tabs.update(id,{active:true,...(url?{url}:{})});}}});
 chrome.runtime.onMessage.addListener((message, sender, respond)=>{
   if(sender.id!==chrome.runtime.id || !message || typeof message!=='object') return;

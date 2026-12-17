@@ -6,7 +6,7 @@ import { contentScriptSource } from '../../browser-extension/terminal/content-sc
 import { callable, globalValue, instance, shape, toCallable } from './helpers/typed-loaders-a.cjs';
 // Messages sent by the status chip content script, the controller it exposes and its card states
 // are validated where these tests read them.
-const Message=z.object({type:z.string(),panelId:z.unknown().optional(),key:z.unknown().optional(),context:z.object({messageTs:z.unknown().optional()}).optional()});
+const Message=z.object({type:z.string(),panelId:z.unknown().optional(),key:z.unknown().optional(),context:z.object({messageTs:z.unknown().optional()}).optional(),knowledge:z.object({excerpt:z.unknown()}).optional()});
 type Message=z.infer<typeof Message>;
 const messageTs=(m:Message)=>shape(z.object({messageTs:z.unknown().optional()}),m.context).messageTs;
 const Panels=z.object({create:callable});
@@ -19,13 +19,13 @@ async function fixture(t:TestContext,{directory=[]}:{directory?:unknown[]}={}){c
  type Row=InstanceType<typeof w.HTMLElement>;
  const make=(id:string)=>{const row=w.document.createElement('article');row.className='message';row.dataset.id=id;row.innerHTML='<div class="avatar">A</div><div class="body"><div class="text">Message '+id+'</div></div>';return row;};const a=make('1710000000.000001'),b=make('1710000001.000001');w.document.body.append(a,b);
  const identity=(row:Row)=>({provider:'slack',workspaceId:'T123456',channelId:w.location.pathname.split('/')[3]||'C123456',threadTs:row.dataset.id,messageTs:row.dataset.id});const adapter={rows:'.message',identity,selection:(row:Row)=>[w.location.pathname,row.dataset.id],read:(row:Row)=>({ts:row.dataset.id,text:instance(row.querySelector('.text'),w.Element).textContent,author:'A'}),anchor:(row:Row)=>row.querySelector('.body'),capture:async(row:Row,current:()=>boolean)=>{assert(current());return {...identity(row),provider:undefined,workspaceName:'Fixture',messages:[adapter.read(row)],completeness:'partial',note:''};}};
- const calls:Message[]=[];let intercept:Intercept|undefined;const send=async(raw:unknown)=>{const m=shape(Message,raw);calls.push(m);if(intercept){const result=await intercept(m);if(result!==undefined)return result;}if(m.type==='setup:reply')return {status:'ready'};if(m.type==='inline:list')return directory;if(m.type==='reply:capture')return {captureId:randomUUID()};if(m.type==='inline:open')return {status:'ready',panelId:m.panelId,key:messageTs(m),sessionId:'session-'+String(messageTs(m)),generation:'generation'};if(m.type==='inline:reveal')return {status:'revealed'};return {status:'closed'};};
+ const calls:Message[]=[];let intercept:Intercept|undefined;const send=async(raw:unknown)=>{const m=shape(Message,raw);calls.push(m);if(intercept){const result=await intercept(m);if(result!==undefined)return result;}if(m.type==='setup:reply')return {status:'ready'};if(m.type==='inline:list')return directory;if(m.type==='reply:capture')return {captureId:randomUUID()};if(m.type==='inline:open')return {status:'ready',panelId:m.panelId,key:String(messageTs(m))+(m.knowledge?'#knowledge':''),sessionId:'session-'+String(messageTs(m)),generation:'generation'};if(m.type==='inline:reveal')return {status:'revealed'};return {status:'closed'};};
  for(const name of ['reply-preparation.js','inline-panels.js'] as const)w.eval(contentScriptSource(name));
  const c=shape(Controller,shape(Panels,globalValue(w,'noscratchInlinePanels')).create({adapter:()=>adapter,send}));t.after(()=>c.dispose());await c.start();
  const click=async(element:object|null|undefined)=>{const fn=element?clicks.get(element):undefined;assert(fn,'button click handler exists');await toCallable(fn)({isTrusted:true,stopPropagation(){}});};
- const reply=(row:Row)=>row.querySelector('[data-slack-codex-reply]');const host=(row:Row)=>row.querySelector('[data-noscratch-inline]');
+ const reply=(row:Row)=>row.querySelector('[data-slack-codex-reply]');const bookmark=(row:Row)=>row.querySelector('[data-noscratch-knowledge]');const host=(row:Row)=>row.querySelector('[data-noscratch-inline]');
  const shadow=(row:Row)=>{const element=host(row),root=element?shadows.get(element):undefined;if(!root)throw TypeError('inline card has no shadow root');return root;};
- return {w,c,a,b,make,calls,click,reply,host,setInterceptor:(fn:Intercept)=>intercept=fn,shadow,shadows,cardStates:()=>shape(CardStates,c.cardStates()),element:(value:unknown)=>instance(value,w.HTMLElement)};}
+ return {w,c,a,b,make,calls,click,reply,bookmark,host,setInterceptor:(fn:Intercept)=>intercept=fn,shadow,shadows,cardStates:()=>shape(CardStates,c.cardStates()),element:(value:unknown)=>instance(value,w.HTMLElement)};}
 const chipButton=(root:{querySelectorAll:(selector:string)=>Iterable<{textContent:string}>},label:string)=>[...root.querySelectorAll('button')].find(b=>b.textContent===label);
 test('reply shows a chip under its own message; each message keeps its own reply and none stops another',async t=>{
  const h=await fixture(t);await h.click(h.reply(h.a));const first=h.host(h.a);assert(first);assert.equal(first.parentElement,h.a.querySelector('.body'));assert.notEqual(h.element(first).style.position,'fixed');
@@ -69,7 +69,7 @@ test('a failed start shows why in the chip and the reply button can start again'
 });
 test('unfinished setup stops before conversation capture or launch and shows resumable instructions',async t=>{
  const h=await fixture(t);h.setInterceptor(m=>m.type==='setup:reply'?{status:'setup-required',code:'SETUP_REQUIRED',error:'初期設定の続きを完了してください。'}:undefined);
- await h.click(h.reply(h.a));assert.equal(h.calls.filter(m=>m.type==='reply:capture'||m.type==='inline:open').length,0);assert.match(h.shadow(h.a).textContent,/初期設定の続きを/);assert.equal(instance(h.reply(h.a),h.w.Element).textContent,'自分のLLMで安全に送信');
+ await h.click(h.reply(h.a));assert.equal(h.calls.filter(m=>m.type==='reply:capture'||m.type==='inline:open').length,0);assert.match(h.shadow(h.a).textContent,/初期設定の続きを/);assert.equal(instance(h.reply(h.a),h.w.Element).getAttribute('aria-label'),'自分のLLMで安全に送信');
 });
 test('inline:refresh asks the background for this page\'s replies again and shows a rebound card',async t=>{
  const h=await fixture(t);const listed=()=>h.calls.filter(m=>m.type==='inline:list').length;const before=listed();
@@ -94,4 +94,37 @@ test('no iframe is created for a started reply',async t=>{
  // Clicking the reply button again brings the running reply forward in the app instead of opening a terminal.
  await h.click(h.reply(h.a));assert.ok(h.shadow(h.a).querySelector('iframe')===null);
  assert.equal(h.calls.filter(m=>m.type==='inline:open').length,1);assert.equal(h.calls.filter(m=>m.type==='inline:reveal').length,1);assert.equal(h.calls.some(m=>m.type==='inline:restore'),false);
+});
+
+test('the reply button is an icon named for screen readers, and each message has one bookmark',async t=>{
+ const h=await fixture(t);
+ for(const row of [h.a,h.b]){
+  const button=instance(h.reply(row),h.w.Element);
+  assert.equal(button.textContent,'');assert.equal(button.getAttribute('aria-label'),'自分のLLMで安全に送信');assert.equal(button.getAttribute('title'),'自分のLLMで安全に送信');assert.ok(button.querySelector('svg'));
+  assert.equal(row.querySelectorAll('[data-noscratch-knowledge]').length,1);
+  const mark=instance(h.bookmark(row),h.w.Element);assert.equal(mark.getAttribute('aria-label'),'Noscratchのナレッジに保存（LLM と補足）');assert.ok(mark.querySelector('svg'));
+ }
+ await h.c.reconcile();assert.equal(h.a.querySelectorAll('[data-noscratch-knowledge]').length,1,'decorating again adds no second bookmark');
+});
+test('the bookmark starts a knowledge LLM with the message, beside the reply chip of the same message',async t=>{
+ const h=await fixture(t);
+ const down=new h.w.MouseEvent('mousedown',{bubbles:true,cancelable:true});instance(h.bookmark(h.a),h.w.Element).dispatchEvent(down);assert.equal(down.defaultPrevented,true,'pressing keeps the page selection');
+ await h.click(h.reply(h.a));await h.click(h.bookmark(h.a));
+ const opens=h.calls.filter(m=>m.type==='inline:open');assert.equal(opens.length,2);
+ assert.equal(opens[0]?.knowledge,undefined);assert.equal(opens[1]?.knowledge?.excerpt,'Message 1710000000.000001');
+ const hosts=[...h.a.querySelectorAll('[data-noscratch-inline]')];assert.equal(hosts.length,2);
+ const texts=hosts.map(host=>{const root=h.shadows.get(host);return root?root.textContent:'';});
+ assert.ok(texts.some(text=>/Noscratch で対話中/.test(text)));assert.ok(texts.some(text=>/ナレッジを作成中/.test(text)));
+ await h.click(h.bookmark(h.a));assert.equal(h.calls.filter(m=>m.type==='inline:open').length,2,'a running knowledge LLM is brought forward');
+});
+test('a selection inside the message becomes the excerpt; one outside it is ignored',async t=>{
+ const h=await fixture(t);
+ // The selection lies in message A; message B's bookmark ignores it and takes B whole.
+ const inside=instance(h.a.querySelector('.text'),h.w.Element).firstChild;
+ Object.defineProperty(h.w,'getSelection',{configurable:true,value:()=>({isCollapsed:false,anchorNode:inside,focusNode:inside,toString:()=>'  選んだ部分 '})});
+ await h.click(h.bookmark(h.a));await h.click(h.bookmark(h.b));
+ assert.deepEqual(h.calls.filter(m=>m.type==='inline:open').map(m=>m.knowledge?.excerpt),['選んだ部分','Message 1710000001.000001']);
+});
+test('a forged bookmark click starts nothing',async t=>{
+ const h=await fixture(t);h.element(h.bookmark(h.a)).click();await new Promise(r=>setImmediate(r));assert.equal(h.calls.filter(m=>m.type==='inline:open').length,0);
 });

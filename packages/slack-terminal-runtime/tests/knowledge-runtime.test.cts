@@ -1,23 +1,18 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import * as fs from 'node:fs';
-import * as path from 'node:path';
-import * as vm from 'node:vm';
-import { createRequire } from 'node:module';
-import ts from 'typescript';
 import WebSocket from 'ws';
 import { z } from 'zod';
 import { makeRuntime, type FixtureRuntime } from './fixtures/runtime.cjs';
 import { upstream, target } from './provider-harness.cjs';
 import { nacl, b64, bytes, seal, open } from '../src/crypto.cjs';
 import { LEGACY_EXTENSION_ID } from '../src/extension-origins.cjs';
-import { KNOWLEDGE_MESSAGES, createKnowledgeStore, knowledgeDirectory } from '../src/knowledge.cjs';
+import { KNOWLEDGE_MESSAGES, createKnowledgeStore } from '../src/knowledge.cjs';
 import type { ProviderSupervisor } from '../src/runtime.cjs';
 import type { BoundTarget } from '../src/types.cjs';
 
-// End to end through the running service: the extension saves over the real sealed WebSocket
-// bridge, and a reply LLM reads through the MCP gateway the runtime itself bound to its reply.
+// End to end through the running service: an extension still on 0.6.11 saves over the real sealed
+// WebSocket bridge (knowledge-save), and a reply LLM reads through the MCP gateway the runtime bound.
 const defined = <T,>(value: T | null | undefined, what: string): T => {
   if (value === null || value === undefined) throw Error('Missing ' + what);
   return value;
@@ -157,122 +152,4 @@ test('a knowledge LLM saves only on 保存, into its own workspace, and a reply 
   const reply = await bindReply(t, rt, endpoint, tokens, 'reply', target);
   assert.deepEqual(await reply.search(), [defined(entry, 'saved entry').id]);
   assert.ok(!(await reply.client.listTools()).tools.some(tool => tool.name === 'knowledge__save'));
-});
-
-// The extension's own capture module (apps/browser-extension/terminal/knowledge-capture.ts), as the
-// worker uses it, transpiled here because this package's tests hold the runtime and the MCP client.
-type Click = { menuItemId: string; selectionText: string; frameId: number };
-type Tab = { id: number; url: string; title: string };
-type CaptureApi = { install(): Promise<void>; clicked(info: Click, tab: Tab): Promise<void> };
-type Injection = { target: { tabId: number; frameIds: number[] }; func: (...args: string[]) => object | void; args?: string[] };
-type PageIo = { read(tabId: number): Promise<object | null>; notify(tabId: number, tone: string, title: string, detail: string): Promise<void> };
-type Menus = { update(id: string, props: object): Promise<void>; create(item: { id: string }): Promise<void> };
-type Listen<L> = { addListener(listener: L): void };
-const fn = <T,>() => z.custom<T>(value => typeof value === 'function');
-const Extension = z.object({
-  KNOWLEDGE_MENU_ID: z.string(),
-  createKnowledgeCapture: fn<(deps: PageIo & { menus: Menus; request(command: Record<string, unknown>): Promise<unknown>; report(code: string): void }) => CaptureApi>(),
-  knowledgeScripting: fn<(scripting: { executeScript(injection: Injection): Promise<{ result?: unknown }[]> }) => PageIo>(),
-  registerKnowledgeMenu: fn<(events: { onInstalled: Listen<() => void>; onStartup: Listen<() => void>; onClicked: Listen<(info: Click, tab: Tab) => void> }, capture: CaptureApi, report: (code: string) => void) => void>(),
-});
-function loadExtensionCapture() {
-  const file = path.resolve(__dirname, '../../../apps/browser-extension/terminal/knowledge-capture.ts');
-  const output = ts.transpileModule(fs.readFileSync(file, 'utf8'), { fileName: file, compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true } }).outputText;
-  const record: { exports: Record<string, unknown> } = { exports: {} };
-  vm.compileFunction(output, ['exports', 'require', 'module'], { filename: file })(record.exports, createRequire(__filename), record);
-  return Extension.parse(record.exports);
-}
-const Toast = z.object({ title: z.string(), detail: z.string() });
-
-// A synthetic page: Chrome serializes the injected function and runs it in the tab; here its source
-// runs in a separate VM context that holds only the page's globals (selection, URL, site adapter, DOM).
-function syntheticPage(page: { hostname: string; selection: string; adapter: string; workspaceId: string | null }) {
-  const toasts: z.infer<typeof Toast>[] = [];
-  const element = () => {
-    const node = { textContent: '', children: [] as { textContent: string }[], style: {}, setAttribute() {}, remove() {}, append(...nodes: { textContent: string }[]) { node.children.push(...nodes); } };
-    return node;
-  };
-  const context = vm.createContext({
-    location: { hostname: page.hostname },
-    getSelection: () => ({ toString: () => page.selection }),
-    [page.adapter]: { knowledgeWorkspace: async () => page.workspaceId },
-    document: { getElementById: () => null, createElement: element, body: { append: (box: ReturnType<typeof element>) => { toasts.push(Toast.parse({ title: box.children[0]?.textContent, detail: box.children[1]?.textContent })); } } },
-    setTimeout: () => 0,
-  });
-  const scripting = {
-    executeScript: async (injection: Injection) => {
-      assert.deepEqual(injection.target.frameIds, [0]);
-      const result: unknown = await vm.runInContext(`(${injection.func.toString()})(...${JSON.stringify(injection.args ?? [])})`, context);
-      return [{ result }];
-    },
-  };
-  return { scripting, toasts };
-}
-
-test('worker to store: menu clicks save through the bridge; replies see only their own workspace; unscoped saves stay offline', { timeout: 20000 }, async t => {
-  const ext = loadExtensionCapture();
-  const { rt, tokens, endpoint } = await startRuntime(t);
-  const device = await extensionDevice(rt);
-  t.after(() => device.close());
-
-  // One worker per page; each wired exactly as worker.ts wires it, its request on the sealed bridge.
-  const reports: string[] = [];
-  const worker = (page: Parameters<typeof syntheticPage>[0]) => {
-    const p = syntheticPage(page);
-    const items = new Map<string, object>();
-    const menus = {
-      update: async (id: string, props: object) => { if (!items.has(id)) throw Error(`Cannot find menu item with id ${id}`); items.set(id, props); },
-      create: async (item: { id: string }) => { items.set(item.id, item); },
-    };
-    const capture = ext.createKnowledgeCapture({ menus, request: command => device.request(command), ...ext.knowledgeScripting(p.scripting), report: code => { reports.push(code); } });
-    const listeners: ((info: Click, tab: Tab) => void)[] = [];
-    const none = { addListener() {} };
-    ext.registerKnowledgeMenu({ onInstalled: none, onStartup: none, onClicked: { addListener: listener => { listeners.push(listener); } } }, capture, code => { reports.push(code); });
-    const click = async (menuText: string, url: string, title: string) => {
-      const before = p.toasts.length;
-      for (const listener of listeners) listener({ menuItemId: ext.KNOWLEDGE_MENU_ID, selectionText: menuText, frameId: 0 }, { id: 7, url, title });
-      for (let i = 0; i < 400 && p.toasts.length === before; i++) await new Promise(resolve => setTimeout(resolve, 5));
-      return defined(p.toasts.at(-1), 'notice on the page');
-    };
-    return { click, items };
-  };
-
-  const slack = worker({ hostname: 'app.slack.com', selection: 'リリース手順\n1. タグを打つ\n2. 告知する', adapter: 'slackReplyCapture', workspaceId: target.workspaceId });
-  const slackUrl = `https://app.slack.com/client/${target.workspaceId}/C000001`;
-  assert.deepEqual(await slack.click('リリース手順 1. タグを打つ 2. 告知する', slackUrl, 'general - Slack'), { title: 'ナレッジに保存しました', detail: 'リリース手順' });
-  assert.deepEqual(await slack.click('リリース手順 1. タグを打つ 2. 告知する', slackUrl, 'general - Slack'), { title: '保存済みのナレッジです', detail: 'リリース手順' });
-  assert.deepEqual([...slack.items.keys()], [ext.KNOWLEDGE_MENU_ID], 'the worker registered its menu');
-
-  const chatwork = worker({ hostname: 'www.chatwork.com', selection: '議事録', adapter: 'chatworkReplyCapture', workspaceId: 'CW900000001' });
-  assert.deepEqual(await chatwork.click('議事録', 'https://www.chatwork.com/#!rid900000001', 'Chatwork'), { title: 'ナレッジに保存しました', detail: '議事録' });
-
-  // Signed out (no identity on the page): saved unscoped, and the notice says replies cannot use it.
-  const signedOut = worker({ hostname: 'app.slack.com', selection: '署名なしのメモ', adapter: 'slackReplyCapture', workspaceId: null });
-  assert.deepEqual(await signedOut.click('署名なしのメモ', 'https://app.slack.com/client/', 'Slack'), { title: '保存しました（返信中の LLM からは使えません。CLI から読めます）', detail: '署名なしのメモ' });
-  assert.deepEqual(reports, [], 'nothing unexpected happened');
-
-  // The store on disk: one index, one detail file per entry, line breaks kept.
-  const store = createKnowledgeStore({ profile: rt.profile });
-  const all = store.search({ limit: 50 });
-  assert.equal(all.length, 3);
-  const bySource = (provider: string, workspaceId: string | null) => defined(all.find(e => e.provider === provider && e.workspaceId === workspaceId), `${provider}/${workspaceId}`);
-  const slackEntry = bySource('slack', target.workspaceId), chatworkEntry = bySource('chatwork', 'CW900000001'), unscoped = bySource('slack', null);
-  const directory = knowledgeDirectory(rt.profile);
-  assert.ok(fs.existsSync(path.join(directory, 'index.json')));
-  for (const entry of all) assert.ok(fs.existsSync(path.join(directory, entry.file)), entry.file);
-  assert.match(fs.readFileSync(path.join(directory, slackEntry.file), 'utf8'), /リリース手順\n1\. タグを打つ\n2\. 告知する/);
-  assert.equal(slackEntry.sourceUrl, slackUrl);
-
-  // Replies bound by the runtime read only their own provider and workspace.
-  const notFound = { ok: false, code: 'KNOWLEDGE_NOT_FOUND', message: KNOWLEDGE_MESSAGES.KNOWLEDGE_NOT_FOUND };
-  const slackReply = await bindReply(t, rt, endpoint, tokens, 'slack-reply', target);
-  assert.deepEqual(await slackReply.search(), [slackEntry.id]);
-  assert.equal(Read.parse(await slackReply.read(slackEntry.id)).entry.text, 'リリース手順\n1. タグを打つ\n2. 告知する');
-  for (const id of [chatworkEntry.id, unscoped.id]) assert.deepEqual(Failed.parse(await slackReply.read(id)), notFound);
-  const chatworkReply = await bindReply(t, rt, endpoint, tokens, 'chatwork-reply', { ...target, provider: 'chatwork', workspaceId: 'CW900000001' });
-  assert.deepEqual(await chatworkReply.search(), [chatworkEntry.id]);
-  for (const id of [slackEntry.id, unscoped.id]) assert.deepEqual(Failed.parse(await chatworkReply.read(id)), notFound);
-
-  // The unscoped save is still there offline (what the CLI reads), and no reply can reach it.
-  assert.equal(store.read(unscoped.id).text, '署名なしのメモ');
 });

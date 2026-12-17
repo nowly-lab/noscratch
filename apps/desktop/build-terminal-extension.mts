@@ -27,7 +27,7 @@ const manifest = {
   version: (await readProductVersion()).version,
   minimum_chrome_version: "116",
   side_panel: { default_path: "popup.html" },
-  permissions: ["sidePanel", "nativeMessaging", "storage", "scripting", "tabs", "offscreen", "alarms", "contextMenus"],
+  permissions: ["sidePanel", "nativeMessaging", "storage", "scripting", "tabs", "offscreen", "alarms"],
   description: "Reply in Slack, Chatwork, Gmail, X and Teams with the LLM running in your local Noscratch Mac app.",
   action: { default_title: "Noscratch — 接続とツール" },
   background: { service_worker: "background.js", type: "module" },

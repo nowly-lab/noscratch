@@ -57,6 +57,5 @@ import type { CapturedMessage, ReplyTarget } from './content-script-globals.js';
     if (!messages.some(m=>m.ts===selected.ts)) messages.push(selected);
     return {provider:'gmail',workspaceId,workspaceName:'Gmail · '+accountEmail,accountEmail,sourceUrl:url,subject:(heading.textContent || '').trim().slice(0,500),channelId:thread,messageTs:selected.ts,threadTs:thread,messages,completeness:'partial',note:`読み取れたメール${messages.length}件を使用します。未展開・未取得のメール、添付内容は含みません。`};
   }
-  const knowledgeWorkspace=async (): Promise<string | null>=>{const email=account();if(!email)return null;const id=await workspaceOf(email);return account()===email?id:null;};
-  globalThis.gmailReplyCapture={rows,read,capture,identity,anchor,ctaHost,subscribe,knowledgeWorkspace,selection:(row: Element)=>[account(),threadOf(row)]};
+  globalThis.gmailReplyCapture={rows,read,capture,identity,anchor,ctaHost,subscribe,selection:(row: Element)=>[account(),threadOf(row)]};
 })();
