@@ -1,6 +1,6 @@
 import { z } from "zod";
-// Knowledge: text the user selected on a supported site and saved from the browser's
-// context menu. The index lists every entry; each entry's full text is its own detail file.
+// Knowledge: what the user keeps from a message, written with a knowledge LLM from the message's
+// bookmark and saved on 「保存」 in the Mac app. The index lists every entry; each entry's full text is its own detail file.
 export const KNOWLEDGE_TEXT_LIMIT = 32000;
 export const KNOWLEDGE_ENTRY_LIMIT = 2000;
 // readPrivate refuses larger files, so the index never grows past it.
