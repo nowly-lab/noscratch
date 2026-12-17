@@ -1,0 +1,189 @@
+import * as nodeFs from "node:fs";
+import * as path from "node:path";
+import { createHash, randomUUID } from "node:crypto";
+import { z } from "zod";
+import { privateProfile, readPrivate, atomicWrite, failure, type FileSystem } from "./descriptor.cjs";
+import { errorCode, type CodedError } from "./errors.cjs";
+import { acquireProfileLock } from "./profile-lock.cjs";
+import {
+  KNOWLEDGE_ENTRY_LIMIT,
+  KNOWLEDGE_INDEX_BYTES,
+  KNOWLEDGE_SUMMARY_LIMIT,
+  KNOWLEDGE_TITLE_LIMIT,
+  KnowledgeDraft,
+  KnowledgeIndex,
+  KnowledgeScope,
+  KnowledgeSearch,
+  type KnowledgeEntry,
+  type KnowledgeIndexEntry,
+} from "./knowledge-contracts.cjs";
+// Saved knowledge lives in the private profile:
+//   knowledge/index.json         every entry's id, title, summary, source and workspace
+//   knowledge/entries/<id>.md    one entry's source header and full text
+// Saves are serialized across processes by knowledge/.lock; readers see whole files only
+// (every write is a temporary file renamed into place).
+export type KnowledgeStore = {
+  save(draft: KnowledgeDraft): Promise<{ entry: KnowledgeIndexEntry; created: boolean }>;
+  search(options?: KnowledgeSearch): KnowledgeIndexEntry[];
+  read(id: string, scope?: KnowledgeScope): KnowledgeEntry;
+};
+export type KnowledgeStoreOptions = {
+  profile: string;
+  now?: () => number;
+  newId?: () => string;
+  fs?: FileSystem;
+  lockTimeoutMs?: number;
+};
+const SEARCH_DEFAULT_LIMIT = 20;
+// The only words a knowledge failure ever shows outside this process: one fixed message per code.
+// UPDATE_PENDING comes from the service (an update is starting), not from the store.
+export const KNOWLEDGE_MESSAGES = {
+  INVALID_REQUEST: "保存する内容や検索の条件を確認できません。",
+  KNOWLEDGE_INVALID: "ナレッジの保存ファイルを読み込めません。保存フォルダーを確認してください。",
+  KNOWLEDGE_FULL: `ナレッジが上限（${KNOWLEDGE_ENTRY_LIMIT}件）に達しました。`,
+  KNOWLEDGE_MISSING: "ナレッジの詳細ファイルが見つかりません。",
+  KNOWLEDGE_NOT_FOUND: "指定したナレッジはありません。",
+  KNOWLEDGE_BUSY: "ほかの保存が終わるのを待てませんでした。もう一度保存してください。",
+  KNOWLEDGE_WRITE_FAILED: "ナレッジを保存できませんでした。",
+  UPDATE_PENDING: "Noscratchを更新しています。少し待ってから、もう一度保存してください。",
+} as const;
+export type KnowledgeFailureCode = keyof typeof KNOWLEDGE_MESSAGES;
+const isKnowledgeCode = (code: string | undefined): code is KnowledgeFailureCode =>
+  code !== undefined && Object.hasOwn(KNOWLEDGE_MESSAGES, code);
+const knowledgeError = (code: KnowledgeFailureCode): CodedError => failure(code, KNOWLEDGE_MESSAGES[code]);
+// What a caller outside this process may see of a failure: a known code and that code's fixed
+// message. The thrown error's own message is never read, so a path or secret in it cannot cross;
+// anything without a known code becomes the generic write failure.
+export function knowledgeFailure(error: unknown): { code: KnowledgeFailureCode; message: string } {
+  const raw = errorCode(error);
+  const code: KnowledgeFailureCode = isKnowledgeCode(raw) ? raw : "KNOWLEDGE_WRITE_FAILED";
+  return { code, message: KNOWLEDGE_MESSAGES[code] };
+}
+const HEADER_END = "\n---\n\n";
+export const knowledgeDirectory = (profile: string): string => path.join(profile, "knowledge");
+// Keeps the underlying error (which may name local paths) for in-process diagnosis only. It is
+// not enumerable, so JSON, spreads and the code/message responses never carry it.
+const because = (coded: CodedError, cause: unknown): CodedError =>
+  Object.defineProperty(coded, "cause", { value: cause, enumerable: false, writable: false, configurable: false });
+const characters = (value: string, limit: number): string => [...value].slice(0, limit).join("");
+const oneLine = (value: string): string => value.replace(/\s+/g, " ").trim();
+export function renderKnowledgeMarkdown(entry: KnowledgeIndexEntry, text: string): string {
+  return [
+    `# ${entry.title}`,
+    "",
+    `- ID: ${entry.id}`,
+    `- サービス: ${entry.provider}`,
+    `- ワークスペース: ${entry.workspaceId ?? "なし"}`,
+    `- 出典: ${entry.sourceTitle} ${entry.sourceUrl}`,
+    `- 保存日時: ${new Date(entry.savedAt).toISOString()}`,
+  ].join("\n") + HEADER_END + text + "\n";
+}
+const inScope = (entry: KnowledgeIndexEntry, scope: KnowledgeScope | undefined): boolean =>
+  !scope || (entry.provider === scope.provider && entry.workspaceId === scope.workspaceId);
+export function createKnowledgeStore({ profile, now = Date.now, newId = randomUUID, fs = nodeFs, lockTimeoutMs = 2000 }: KnowledgeStoreOptions): KnowledgeStore {
+  const dir = knowledgeDirectory(profile), indexFile = path.join(dir, "index.json"), entriesDir = path.join(dir, "entries");
+  const directory = (): void => {
+    try { privateProfile(profile, fs); privateProfile(dir, fs); }
+    catch { throw knowledgeError("KNOWLEDGE_INVALID"); }
+  };
+  function readIndex(): KnowledgeIndex {
+    let raw: string | null;
+    try { raw = readPrivate(indexFile, fs); }
+    catch { throw knowledgeError("KNOWLEDGE_INVALID"); }
+    if (raw === null) return { version: 1, entries: [] };
+    try { return KnowledgeIndex.parse(JSON.parse(raw)); }
+    catch { throw knowledgeError("KNOWLEDGE_INVALID"); }
+  }
+  function draftEntry(draft: KnowledgeDraft, digest: string): KnowledgeIndexEntry {
+    const id = z.uuid().parse(newId());
+    const firstLine = draft.text.split("\n").map(line => line.trim()).find(line => line.length > 0) ?? "";
+    return {
+      id,
+      title: characters(oneLine(firstLine), KNOWLEDGE_TITLE_LIMIT),
+      summary: characters(oneLine(draft.text), KNOWLEDGE_SUMMARY_LIMIT),
+      provider: draft.provider,
+      workspaceId: draft.workspaceId,
+      sourceUrl: draft.sourceUrl,
+      sourceTitle: oneLine(draft.sourceTitle),
+      savedAt: now(),
+      chars: [...draft.text].length,
+      digest,
+      file: `entries/${id}.md`,
+    };
+  }
+  async function locked<T>(run: () => T): Promise<T> {
+    let release: () => Promise<void>;
+    try { release = await acquireProfileLock({ profile: dir, name: ".lock", timeoutMs: lockTimeoutMs, fs, adoptOwnerless: true }); }
+    catch (error) {
+      const code = errorCode(error);
+      if (code === "PROFILE_LOCKED") throw knowledgeError("KNOWLEDGE_BUSY");
+      if (code === "UNSAFE_PROFILE") throw knowledgeError("KNOWLEDGE_INVALID");
+      throw because(knowledgeError("KNOWLEDGE_WRITE_FAILED"), error);
+    }
+    try { return run(); }
+    finally {
+      // The entry is already written, so a failed release does not fail the save. The lock then
+      // stays: later saves fail closed as busy until it is reclaimed after this process exits
+      // (a reclaim marker left by an exited process is broken first).
+      await release().catch(() => {});
+    }
+  }
+  return {
+    async save(raw) {
+      const parsed = KnowledgeDraft.safeParse(raw);
+      if (!parsed.success) throw knowledgeError("INVALID_REQUEST");
+      const draft = parsed.data;
+      const digest = createHash("sha256").update([draft.provider, draft.workspaceId ?? "", draft.sourceUrl, draft.text].join("\n")).digest("hex");
+      directory();
+      return locked(() => {
+        // Read, deduplicate, check limits and write inside the lock, so concurrent saves
+        // never lose each other's entries and identical text is saved once.
+        const index = readIndex();
+        const existing = index.entries.find(entry => entry.digest === digest);
+        if (existing) return { entry: existing, created: false };
+        const full = knowledgeError("KNOWLEDGE_FULL");
+        if (index.entries.length >= KNOWLEDGE_ENTRY_LIMIT) throw full;
+        const entry = draftEntry(draft, digest);
+        const next = JSON.stringify({ version: 1, entries: [...index.entries, entry] } satisfies KnowledgeIndex);
+        if (Buffer.byteLength(next) > KNOWLEDGE_INDEX_BYTES) throw full;
+        const detail = path.join(dir, entry.file);
+        try {
+          privateProfile(entriesDir, fs);
+          atomicWrite(detail, renderKnowledgeMarkdown(entry, draft.text), fs);
+        } catch (error) { throw because(knowledgeError("KNOWLEDGE_WRITE_FAILED"), error); }
+        try { atomicWrite(indexFile, next, fs); }
+        catch (error) {
+          // The index is unchanged (the rename never happened); drop the orphan detail file.
+          try { fs.unlinkSync(detail); } catch {}
+          throw because(knowledgeError("KNOWLEDGE_WRITE_FAILED"), error);
+        }
+        return { entry, created: true };
+      });
+    },
+    search(raw = {}) {
+      const parsed = KnowledgeSearch.safeParse(raw);
+      if (!parsed.success) throw knowledgeError("INVALID_REQUEST");
+      const { query = "", limit = SEARCH_DEFAULT_LIMIT, scope } = parsed.data;
+      const needle = query.trim().toLowerCase();
+      return readIndex().entries
+        .map((entry, order) => ({ entry, order }))
+        .filter(({ entry }) => inScope(entry, scope) && (!needle || [entry.title, entry.summary, entry.sourceTitle].some(value => value.toLowerCase().includes(needle))))
+        .sort((a, b) => b.entry.savedAt - a.entry.savedAt || b.order - a.order)
+        .slice(0, limit)
+        .map(({ entry }) => entry);
+    },
+    read(id, scope) {
+      const notFound = knowledgeError("KNOWLEDGE_NOT_FOUND");
+      if (!z.uuid().safeParse(id).success) throw notFound;
+      const entry = readIndex().entries.find(candidate => candidate.id === id);
+      if (!entry || !inScope(entry, scope)) throw notFound;
+      let raw: string | null;
+      try { raw = readPrivate(path.join(dir, entry.file), fs); }
+      catch { throw knowledgeError("KNOWLEDGE_INVALID"); }
+      if (raw === null) throw knowledgeError("KNOWLEDGE_MISSING");
+      const start = raw.indexOf(HEADER_END);
+      const body = start === -1 ? raw : raw.slice(start + HEADER_END.length);
+      return { ...entry, text: body.endsWith("\n") ? body.slice(0, -1) : body };
+    },
+  };
+}

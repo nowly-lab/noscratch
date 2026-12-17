@@ -1,6 +1,7 @@
 // Browser-safe, type-only protocol model shared by the runtime, desktop renderer
 // and terminal extension. Keep this module free of Node or SDK types.
 import type { ReplyPreferences, ReplyProvider, ReplyRole } from "./reply-preferences-contracts.cjs";
+import type { KnowledgeDraft, KnowledgeIndexEntry } from "./knowledge-contracts.cjs";
 export type { ReplyPreferences, ReplyProvider, ReplyRole };
 export type ReplyMessage = { ts: string; author: string; text: string };
 type Context = {
@@ -62,6 +63,7 @@ export type Command = (
   | { op: "reply-readiness"; provider: ReplyProvider; llm?: Llm }
   | { op: "reply-preferences"; provider: ReplyProvider; preferences?: ReplyPreferences }
   | { op: "choose-directory"; requestId: string }
+  | { op: "knowledge-save"; requestId: string; knowledge: KnowledgeDraft }
   | { op: "reply-start"; requestId: string; issuedAt: number; captureId: string; context: ReplyContext }
   | { op: "workspace-folder"; requestId: string; cwd?: string; workspace: WorkspaceFolder }
   | { op: "create"; requestId: string; cwd: string; title: string; codexPrompt?: string; replyLlm?: Llm; replyRoles?: ReplyRole[] }
@@ -87,6 +89,7 @@ export type Snapshot = {
 export type ResponseValue =
   | { provider: ReplyProvider; preferences: ReplyPreferences; engine: LlmReadiness }
   | { provider: ReplyProvider; preferences: ReplyPreferences }
+  | { knowledge: KnowledgeIndexEntry; created: boolean }
   | Session
   | Snapshot
   | { cwd: string | null }

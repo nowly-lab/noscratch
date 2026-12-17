@@ -28,5 +28,6 @@ import type { CapturedMessage, ReplyTarget } from './content-script-globals.js';
   }
   const identity=(row: Element): ReplyTarget | null=>{const room=roomId(),message=read(row);return room&&message?{provider:'chatwork',workspaceId:'CW'+room,channelId:room,threadTs:message.ts,messageTs:message.ts}:null;};
   const anchor=(row: Element): Element=>row.querySelector('pre')?.parentElement||row;
-  globalThis.chatworkReplyCapture = {rows,read,capture,identity,anchor,selection:(row: Element)=>[roomId(),row.getAttribute('data-mid'),row.getAttribute('data-rid')]};
+  const knowledgeWorkspace=async (): Promise<string | null>=>{const room=roomId();return room?'CW'+room:null;};
+  globalThis.chatworkReplyCapture = {rows,read,capture,identity,anchor,knowledgeWorkspace,selection:(row: Element)=>[roomId(),row.getAttribute('data-mid'),row.getAttribute('data-rid')]};
 })();

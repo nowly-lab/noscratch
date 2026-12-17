@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as http from "node:http";
-import { mkdtempSync, rmSync, realpathSync } from "node:fs";
+import { mkdtempSync, rmSync, realpathSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { EventEmitter, once } from "node:events";
@@ -307,7 +307,7 @@ type Connected = Awaited<ReturnType<typeof connect>>;
 // Sends one command and returns its response with every event that arrived before it.
 function requester(conn: Connected, appId: string) {
   let n = 0;
-  return async (command: Record<string, string | number | string[]>) => {
+  return async (command: Record<string, string | number | string[] | Record<string, string | null>>) => {
     const id = String(++n);
     conn.ws.send(seal({ type: "request", n, id, command: { appId, ...command } }, conn.key));
     const events: z.infer<typeof EventFrame>["event"][] = [];
@@ -474,6 +474,46 @@ test("extension-scoped device lists and stops only its own replies and keeps rep
     assert.notEqual(Coded.safeParse((await request({ op: "reply-readiness", provider: "slack" })).response).data?.code, "UNAUTHORIZED");
     assert.equal(Coded.parse((await request({ op: "stop", sessionId: plain.id, generation: plain.generation, requestId: "s1" })).response).code, "UNAUTHORIZED");
     assert.equal((await request({ op: "stop", sessionId: own.id, generation: own.generation, requestId: "s2" })).response.ok, true);
+    conn.ws.close();
+  } finally { await stack.close(); }
+});
+const SavedKnowledge = z.strictObject({ knowledge: z.looseObject({ id: z.string(), title: z.string(), workspaceId: z.string().nullable(), file: z.string() }), created: z.boolean() });
+test("extension-scoped device saves selected text as knowledge, once per page and text, with sanitized failures", async () => {
+  const stack = await replyStack();
+  try {
+    const { conn, request } = await extensionDevice(stack, "owner");
+    const knowledge = { provider: "slack", workspaceId: "T123456", text: "手順\n1. 確認する", sourceUrl: "https://app.slack.com/client/T123456/C123", sourceTitle: "general - Slack" };
+    const first = await request({ op: "knowledge-save", requestId: "k1", knowledge });
+    assert.equal(first.response.ok, true, JSON.stringify(first.response));
+    const saved = SavedKnowledge.parse(first.response.value);
+    assert.equal(saved.created, true);
+    assert.equal(saved.knowledge.title, "手順");
+    assert.equal(saved.knowledge.workspaceId, "T123456");
+    const index = JSON.parse(readFileSync(join(stack.dir, "knowledge", "index.json"), "utf8"));
+    assert.deepEqual(index.entries.map((e: { id: string }) => e.id), [saved.knowledge.id]);
+    assert.match(readFileSync(join(stack.dir, "knowledge", saved.knowledge.file), "utf8"), /\n---\n\n手順\n1\. 確認する\n$/);
+    const again = SavedKnowledge.parse((await request({ op: "knowledge-save", requestId: "k2", knowledge })).response.value);
+    assert.deepEqual([again.created, again.knowledge.id], [false, saved.knowledge.id]);
+    assert.equal(Coded.parse((await request({ op: "knowledge-save", requestId: "k3", knowledge: { ...knowledge, sourceUrl: "file:///etc/hosts" } })).response).code, "INVALID_REQUEST");
+    writeFileSync(join(stack.dir, "knowledge", "index.json"), "{broken");
+    const failed = (await request({ op: "knowledge-save", requestId: "k4", knowledge: { ...knowledge, text: "別の本文" } })).response;
+    const coded = z.strictObject({ ok: z.literal(false), code: z.string(), message: z.string() }).parse(failed);
+    assert.equal(coded.code, "KNOWLEDGE_INVALID");
+    assert.equal(JSON.stringify(failed).includes(stack.dir), false);
+    assert.equal(JSON.stringify(failed).includes(tmpdir()), false);
+    // A failure to start work (an update is pending, or anything unexpected) crosses only as a
+    // known code with its fixed message, never the thrown message.
+    const secret = `${stack.dir}/knowledge token=sk-secret-123`;
+    const original = stack.base.beginUpdateWork;
+    try {
+      for (const [thrown, code] of [[Object.assign(Error(secret), { code: "UPDATE_PENDING" }), "UPDATE_PENDING"], [Object.assign(Error(secret), { code: "EACCES" }), "KNOWLEDGE_WRITE_FAILED"], [Error(secret), "KNOWLEDGE_WRITE_FAILED"]] as const) {
+        stack.base.beginUpdateWork = () => { throw thrown; };
+        const response = (await request({ op: "knowledge-save", requestId: `u-${code}`, knowledge: { ...knowledge, text: "更新中の本文" } })).response;
+        const parsed = z.strictObject({ ok: z.literal(false), code: z.literal(code), message: z.string().min(1) }).parse(response);
+        assert.equal(JSON.stringify(parsed).includes("sk-secret"), false);
+        assert.equal(JSON.stringify(parsed).includes(stack.dir), false);
+      }
+    } finally { stack.base.beginUpdateWork = original; }
     conn.ws.close();
   } finally { await stack.close(); }
 });

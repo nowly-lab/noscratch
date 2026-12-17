@@ -5,6 +5,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { spawn, execFileSync } from "node:child_process";
 import { runCli, type CliDependencies } from "../src/cli.cjs";
+import { createKnowledgeStore, knowledgeDirectory, KNOWLEDGE_MESSAGES } from "@slack-terminal/runtime/knowledge";
 import { serve, createReplyLauncher, type Service } from "../src/main.cjs";
 import type { PtyOptions } from "@slack-terminal/runtime/types";
 import { fakePty } from "./fixtures/fake-pty.cjs";
@@ -362,4 +363,72 @@ test("saved replies resume only after the service is published, so slow LLM laun
   assert.equal(await service.runtime.resumeSaved(), 2);
   assert.deepEqual(resumed, saved.map(reply => reply.conversationId));
   assert.deepEqual(service.runtime.manager.list().map(s => s.id).sort(), saved.map(reply => reply.sessionId));
+});
+
+// Every knowledge test runs on its own mkdtemp profile (fixture), passed with --profile.
+const entriesOf = (result: CommandResult) => {
+  const list = out(result).entries;
+  if (!Array.isArray(list)) throw Error("entries must be a list");
+  return list.map(record);
+};
+test("knowledge list and show read the saved knowledge offline, unscoped entries included, newest first", async (t) => {
+  const profile = fixture(t);
+  const empty = await command(profile, ["knowledge", "list"]);
+  assert.equal(empty.code, 0);
+  assert.deepEqual(entriesOf(empty), []);
+  let clock = 1_800_000_000_000;
+  const store = createKnowledgeStore({ profile, now: () => (clock += 1000) });
+  const scoped = (await store.save({ provider: "slack", workspaceId: "T000001", text: "リリース手順\n1. タグを打つ", sourceUrl: "https://app.slack.com/client/T000001/C000001", sourceTitle: "general" })).entry;
+  const unscoped = (await store.save({ provider: "gmail", workspaceId: null, text: "署名なしのメモ", sourceUrl: "https://mail.google.com/mail/u/0/", sourceTitle: "受信トレイ" })).entry;
+
+  const listed = await command(profile, ["knowledge", "list"]);
+  assert.equal(listed.code, 0);
+  assert.equal(listed.error, null);
+  const entries = entriesOf(listed);
+  assert.deepEqual(entries.map((e) => e.id), [unscoped.id, scoped.id]);
+  assert.deepEqual(entries.map((e) => e.workspaceId), [null, "T000001"]);
+  assert.equal(entries[1]?.savedAt, new Date(scoped.savedAt).toISOString());
+  assert.equal(entries[1]?.file, scoped.file);
+  assert.equal(entries[1]?.text, undefined, "list carries no text");
+  assert.equal(out(listed).directory, knowledgeDirectory(profile));
+
+  const queried = await command(profile, ["knowledge", "list", "--query", "リリース"]);
+  assert.deepEqual(entriesOf(queried).map((e) => e.id), [scoped.id]);
+
+  for (const [entry, text] of [[scoped, "リリース手順\n1. タグを打つ"], [unscoped, "署名なしのメモ"]] as const) {
+    const shown = await command(profile, ["knowledge", "show", entry.id]);
+    assert.equal(shown.code, 0);
+    const value = record(out(shown).entry);
+    assert.deepEqual([value.id, value.text, value.workspaceId, value.savedAt], [entry.id, text, entry.workspaceId, new Date(entry.savedAt).toISOString()]);
+  }
+});
+
+test("knowledge commands reject bad arguments and report failures with fixed messages only", async (t) => {
+  const profile = fixture(t);
+  for (const args of [["knowledge"], ["knowledge", "show"], ["knowledge", "show", "a", "b"], ["knowledge", "list", "--query"], ["knowledge", "list", "extra"]]) {
+    const result = await command(profile, args);
+    assert.equal(result.code, 1, args.join(" "));
+    assert.equal(err(result).code, "INVALID_ARGUMENT", args.join(" "));
+    assert.equal(result.output, null);
+  }
+  const missing = await command(profile, ["knowledge", "show", "00000000-0000-4000-8000-000000000000"]);
+  assert.equal(missing.code, 1);
+  assert.deepEqual(err(missing), { code: "KNOWLEDGE_NOT_FOUND", message: KNOWLEDGE_MESSAGES.KNOWLEDGE_NOT_FOUND });
+  // A deliberately corrupt index inside this test's own temporary profile: a fixed code and
+  // message, never the profile path or the parser's text.
+  assert.ok(profile.startsWith(fs.realpathSync(os.tmpdir())) || profile.startsWith(os.tmpdir()), "the corrupt index is written only under the temporary profile");
+  fs.mkdirSync(knowledgeDirectory(profile), { recursive: true, mode: 0o700 });
+  fs.writeFileSync(path.join(knowledgeDirectory(profile), "index.json"), "{not json", { mode: 0o600 });
+  for (const args of [["knowledge", "list"], ["knowledge", "show", "00000000-0000-4000-8000-000000000000"]]) {
+    const broken = await command(profile, args);
+    assert.equal(broken.code, 1);
+    assert.deepEqual(err(broken), { code: "KNOWLEDGE_INVALID", message: KNOWLEDGE_MESSAGES.KNOWLEDGE_INVALID });
+    assert.equal(JSON.stringify(err(broken)).includes(profile), false);
+  }
+});
+
+test("the usage names the knowledge commands", async (t) => {
+  const result = await command(fixture(t), ["unknown"]);
+  assert.equal(result.code, 1);
+  assert.match(String(err(result).message), /knowledge list \[--query <text>\]\|knowledge show <id>/);
 });

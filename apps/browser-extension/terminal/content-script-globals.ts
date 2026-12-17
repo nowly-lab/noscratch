@@ -14,6 +14,8 @@ export type ReplyCaptureAdapter = {
   read: (row: Element) => CapturedMessage | null;
   capture: (row: Element, stillCurrent: () => boolean, fetchThread?: FetchThread, mode?: ReplyMode) => Promise<unknown>;
   selection?: (row: Element) => unknown;
+  // The page's workspace id for saving knowledge (the same id replies bind to), or null.
+  knowledgeWorkspace?: () => Promise<string | null>;
 };
 export type InlineReplyAdapter = ReplyCaptureAdapter & {
   identity: (row: Element, mode?: ReplyMode) => ReplyTarget | null;

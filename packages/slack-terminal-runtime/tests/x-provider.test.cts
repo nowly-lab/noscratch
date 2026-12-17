@@ -117,6 +117,7 @@ test('xPrompt explains mode, 140 chars and that the user presses ポストする
   assert.match(reply, /結果はこの画面に返りません/);
   assert.doesNotMatch(reply, /x__send_message/);
   assert.match(reply, /新しいタブ/);
+  assert.match(reply, /knowledge__search/);
   const quote = replyPrompt(ReplyContext.parse({ ...replyContext, mode: 'quote', threadTs: 'quote' }), roles);
   assert.match(quote, /引用ダイアログ/);
   assert.doesNotMatch(quote, /新しいタブ/);

@@ -718,8 +718,83 @@
       "nodes": [
         "resume-command",
         "resume-aggregate"
+      ]
+    },
+    {
+      "term": "ナレッジ",
+      "meaning": "利用者が Slack・Chatwork・Gmail・X・Teams のページで選び、右クリックメニューから保存した本文と出典。返信の固定先とは関係しない。",
+      "code": [
+        "KnowledgeEntry",
+        "KnowledgeDraft"
       ],
-      "changed": true
+      "nodes": [
+        "kn-aggregate",
+        "kn-save-command"
+      ],
+      "changed": true,
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/knowledge-contracts.cts",
+          "symbol": "KnowledgeEntry",
+          "role": "contract"
+        }
+      ]
+    },
+    {
+      "term": "ナレッジのインデックス",
+      "meaning": "<profile>/knowledge/index.json。全件の ID・タイトル・要約・サービス・ワークスペース・出典 URL・保存日時。検索はこれだけを読む。",
+      "code": [
+        "KnowledgeIndex"
+      ],
+      "nodes": [
+        "kn-index-view"
+      ],
+      "changed": true,
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/knowledge.cts",
+          "symbol": "index.json",
+          "role": "persistence"
+        }
+      ]
+    },
+    {
+      "term": "ナレッジの詳細ファイル",
+      "meaning": "<profile>/knowledge/entries/<ID>.md。出典の見出しと保存した本文の全文。",
+      "code": [
+        "renderKnowledgeMarkdown"
+      ],
+      "nodes": [
+        "kn-aggregate"
+      ],
+      "changed": true,
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/knowledge.cts",
+          "symbol": "renderKnowledgeMarkdown",
+          "role": "persistence"
+        }
+      ]
+    },
+    {
+      "term": "ナレッジのワークスペース",
+      "meaning": "保存時に記録する、返信フォルダーと同じ単位の ID（Slack はチーム、Chatwork はルーム、Gmail・X・Teams はアカウント）。返信中の LLM はサービスとこの ID の組が返信の固定先と同じナレッジだけを読める（ID の形式はサービス間で重なりうる）。読めなかったときは空で、CLI からだけ読める。",
+      "code": [
+        "workspaceId",
+        "knowledgeWorkspace"
+      ],
+      "nodes": [
+        "kn-refer-command",
+        "kn-workspace-hotspot"
+      ],
+      "changed": true,
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/knowledge-contracts.cts",
+          "symbol": "workspaceId",
+          "role": "contract"
+        }
+      ]
     }
   ]
 }

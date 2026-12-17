@@ -19,6 +19,8 @@ import {
   providerFor,
 } from "@slack-terminal/runtime/settings";
 import { readPrivate } from "@slack-terminal/runtime/descriptor";
+import { createKnowledgeStore, knowledgeDirectory, knowledgeFailure } from "@slack-terminal/runtime/knowledge";
+import type { KnowledgeIndexEntry } from "@slack-terminal/runtime/knowledge-contracts";
 import {createCodexMcpConfig,verifyCodexMcpConfig} from '@slack-terminal/runtime/codex-config';
 import { serve, type ServeOptions, type Service } from "./main.cjs";
 import { doctorClaude } from "./llm-doctor.cjs";
@@ -228,6 +230,7 @@ async function runCli(argv: string[], dependencies: CliDependencies = {}): Promi
       write({ workspaceId: key, ...value });
       return 0;
     }
+    if (command === "knowledge") return knowledgeCommand(profile, args, write, stderr);
     if (command === "mcp" && args.length === 0) {
       await (dependencies.mcp || serveMcp)({ profile });
       return 0;
@@ -259,7 +262,7 @@ async function runCli(argv: string[], dependencies: CliDependencies = {}): Promi
       return 0;
     }
     throw invalidArgument(
-      "Usage: slack-terminal serve|start|status|stop|doctor|mcp|install [--artifact <absolute-dir>] [--stage]|workspace set <key> <path> [--profile <absolute-path>]",
+      "Usage: slack-terminal serve|start|status|stop|doctor|mcp|install [--artifact <absolute-dir>] [--stage]|workspace set <key> <path>|knowledge list [--query <text>]|knowledge show <id> [--profile <absolute-path>]",
     );
   } catch (error) {
     const code = field(error, "code");
@@ -271,6 +274,29 @@ async function runCli(argv: string[], dependencies: CliDependencies = {}): Promi
     );
     return 1;
   }
+}
+// Saved knowledge, read offline from the profile (no service needed). Entries saved without a
+// workspace are listed too: this is where they can be read. Store failures are reported by
+// fixed code and message only.
+const knowledgeView = (entry: KnowledgeIndexEntry) => {
+  const { digest: _digest, ...rest } = entry;
+  return { ...rest, savedAt: new Date(entry.savedAt).toISOString() };
+};
+function knowledgeCommand(profile: string, args: string[], write: (value: object) => void, stderr: { write(value: string): void }): number {
+  const [subcommand, ...rest] = args;
+  let run: () => object;
+  if (subcommand === "list" && (rest.length === 0 || (rest.length === 2 && rest[0] === "--query" && rest[1] !== undefined))) {
+    const query = rest[1];
+    run = () => ({ directory: knowledgeDirectory(profile), entries: createKnowledgeStore({ profile }).search({ limit: 2000, ...(query === undefined ? {} : { query }) }).map(knowledgeView) });
+  } else if (subcommand === "show" && rest.length === 1 && rest[0] !== undefined) {
+    const id = rest[0];
+    run = () => { const { text, ...entry } = createKnowledgeStore({ profile }).read(id); return { entry: { ...knowledgeView(entry), text } }; };
+  } else throw invalidArgument("Usage: slack-terminal knowledge list [--query <text>]|knowledge show <id> [--profile <absolute-path>]");
+  let value: object;
+  try { value = run(); }
+  catch (error) { stderr.write(JSON.stringify(knowledgeFailure(error)) + "\n"); return 1; }
+  write(value);
+  return 0;
 }
 if (require.main === module)
   runCli(process.argv.slice(2)).then((code) => {

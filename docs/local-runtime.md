@@ -57,3 +57,44 @@ Optional Electron packaging uses `pnpm --filter dwarf-desktop-sandbox terminal:p
 ```sh
 claude mcp add -s user noscratch -- "$HOME/Library/Application Support/Slack Terminal/bin/slack-terminal" mcp
 ```
+
+## Saved knowledge (`slack-terminal knowledge`)
+
+Selected text on Slack, Chatwork, Gmail, X or Teams can be saved as knowledge from the Chrome context menu 「Noscratchのナレッジに保存」 (`contextMenus` permission). The extension reads the page selection with its line breaks from the top frame (inside a frame it keeps Chrome's menu text), sends `knowledge-save` over the sealed extension connection, and shows the result at the bottom right of the page. The service stores it in the profile:
+
+- `<profile>/knowledge/index.json`: version 1, up to 2,000 entries (1 MiB): id, title and summary (first lines), provider, workspace, source URL and title, save time, character count, digest.
+- `<profile>/knowledge/entries/<id>.md`: one Markdown file per entry, a header followed by the text as selected (up to 32,000 characters).
+
+Saving the same text from the same page and workspace again returns the existing entry. Each entry is scoped to the provider and workspace the page shows, the same id a reply on that page binds to (Slack team, Chatwork `CW<room>`, a hash of the signed-in Gmail, X or Teams account). A reply LLM reads knowledge only through its own MCP tools `knowledge__search` and `knowledge__read`, and only entries of its bound provider and workspace; the text is labelled as untrusted material, not instructions. When the page shows no signed-in identity, the entry is saved without a workspace: no reply can read it, the CLI can.
+
+Read it offline (no running service needed); each command prints one JSON line:
+
+```sh
+"$HOME/Library/Application Support/Slack Terminal/bin/slack-terminal" knowledge list [--query <text>]
+"$HOME/Library/Application Support/Slack Terminal/bin/slack-terminal" knowledge show <id>
+```
+
+Failures print only a fixed code and message (`KNOWLEDGE_NOT_FOUND`, `KNOWLEDGE_INVALID`, `KNOWLEDGE_MISSING`, `KNOWLEDGE_BUSY`, `KNOWLEDGE_FULL`, `KNOWLEDGE_WRITE_FAILED`), never paths or underlying errors. Saves are serialized by `<profile>/knowledge/.lock`, using the profile lock protocol (`packages/slack-terminal-runtime/src/profile-lock.cts`, also used by the service locks):
+
+- **Owner record:** `owner.json` holds the owner's pid and a random token.
+- **Reclaim marker:** `reclaim` is a file holding `{v: 1, pid, token}`. It is linked into place from a temporary file in the sibling folder `<lock>.markers` (removed when empty), and only its holder may write the owner record or move the lock away.
+
+It recovers by itself from these cases:
+
+- **Dead owner:** the lock is moved aside and removed.
+- **Dead marker holder:** whoever first creates `reclaim.break.<token>` breaks the marker, so each marker is broken at most once.
+- **Knowledge lock without an owner record:** a crash between creating the folder and writing the owner leaves such a lock. Only the knowledge lock takes it over; the service lock still belongs to whoever creates the folder, as released versions expect.
+
+A pid counts as dead only when signalling it reports that no such process exists.
+
+The lock stays closed (`KNOWLEDGE_BUSY`, `PROFILE_LOCKED` for the service, `SETTINGS_BUSY` for workspace settings) whenever its state is ambiguous:
+
+- **Unreadable or unknown records:** a marker that is unreadable, empty (possible after a power loss, since the marker is not flushed to disk), a folder (released versions and `settings.cts` use folder markers), of another version, or not a v1 record; or an owner record of another shape.
+- **Live-looking pid:** the pid of the owner or marker holder answers as alive, because it was reused by another process (also after a restart) or belongs to another user. The lock stays closed until that process exits.
+- **Live holder that could not finish:** the holder is alive but checking or giving back its marker failed (a stat error three times). The lock stays closed until that process exits, which can be the life of the service.
+- **Double crash:** a process crashed after claiming a marker break and before removing the marker.
+- **In-place delete:** a released app version (`service.lock`, `service-running.lock`) or the current `settings.cts` (`settings.lock`, contended by installation recovery) deleted its lock folder in place while a contender entered it, leaving it without an owner record.
+- **Lock without an owner record, other than the knowledge lock:** `service.lock`, `service-running.lock` and `settings.lock` belong to whoever creates the folder, so one left without `owner.json` by a crash or failed write is never taken over (for settings, every workspace-settings write then answers `SETTINGS_BUSY`).
+- **Mixed versions:** a dead v1 marker is broken only by a current version; released versions wait on it until one runs. A dead folder marker of a released version is never broken.
+
+To recover, first make sure no Noscratch app, service, CLI or installer is running. Then remove by hand the closed lock folder and the entries beside it that start with its name: `<profile>/knowledge/.lock` (with `.lock.markers`, `.lock.reclaimed.*`, `.lock.released.*`), or `<profile>/service.lock`, `service-running.lock` or `settings.lock` (with their `.markers`, `.reclaimed.*` and `.released.*` entries). The lock assumes a local disk with hard links: network file systems, and file systems without hard links, are not supported.
