@@ -76,7 +76,7 @@ const managementEvents = new Set<string>(MANAGEMENT_EVENT_TYPES);
 const managementCommands = new Set(["reply-list", "pending-send-confirm", "pending-send-attach", "pending-send-detach", "pending-send-cancel", "reply-focus-tab"]);
 // A device issued through extension bootstrap may only do what the owned extension does.
 // It never creates shells, types into sessions or reads other sessions' output.
-const extensionCommands = new Set(["list", "reply-start", "stop", "reply-preferences", "reply-readiness"]);
+const extensionCommands = new Set(["list", "reply-start", "stop", "reply-preferences", "reply-readiness", "knowledge-save"]);
 // Chrome profile devices stored before scopes existed are extension bootstrap devices.
 const EXTENSION_DEVICE_LABEL = "Chrome profile";
 const ListValue = z.strictObject({ appId: z.string(), sessions: z.array(Session) });

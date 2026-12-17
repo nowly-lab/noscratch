@@ -43,6 +43,11 @@
     {
       "id": "diagnostic",
       "name": "障害の観測"
+    },
+    {
+      "id": "knowledge",
+      "name": "ナレッジの保存と参照",
+      "note": "返信とは独立に、選択した内容を Mac 内のプロファイルへ残し、後から LLM とターミナルで読む。"
     }
   ],
   "nodes": [
@@ -1686,8 +1691,7 @@
         }
       ],
       "phase": "update",
-      "note": "返信があっても、どの LLM も応答を書いておらず（Claude は 60 秒出力がない）、送信中でなければ更新する。返信は保存され、更新後に続きから再開する。",
-      "changed": true
+      "note": "返信があっても、どの LLM も応答を書いておらず（Claude は 60 秒出力がない）、送信中でなければ更新する。返信は保存され、更新後に続きから再開する。"
     },
     {
       "id": "update-aggregate",
@@ -3550,7 +3554,6 @@
           "role": "rule"
         }
       ],
-      "changed": true,
       "execution": "sync"
     },
     {
@@ -3564,8 +3567,7 @@
           "symbol": "restoreReplies",
           "role": "rule"
         }
-      ],
-      "changed": true
+      ]
     },
     {
       "id": "resume-command",
@@ -3578,8 +3580,7 @@
           "symbol": "restoreReplies",
           "role": "rule"
         }
-      ],
-      "changed": true
+      ]
     },
     {
       "id": "resume-aggregate",
@@ -3597,8 +3598,7 @@
           "symbol": "restoreReplies",
           "role": "rule"
         }
-      ],
-      "changed": true
+      ]
     },
     {
       "id": "resume-event",
@@ -3612,8 +3612,7 @@
           "symbol": "restoreReplies",
           "role": "rule"
         }
-      ],
-      "changed": true
+      ]
     },
     {
       "id": "resume-view",
@@ -3626,8 +3625,7 @@
           "symbol": "resumedNotice",
           "role": "ui"
         }
-      ],
-      "changed": true
+      ]
     },
     {
       "id": "resume-hotspot",
@@ -3645,8 +3643,7 @@
           "symbol": "restoreReplies",
           "role": "rule"
         }
-      ],
-      "changed": true
+      ]
     },
     {
       "id": "save-command",
@@ -3659,8 +3656,7 @@
           "symbol": "createReplySessionStore",
           "role": "rule"
         }
-      ],
-      "changed": true
+      ]
     },
     {
       "id": "save-event",
@@ -3674,8 +3670,205 @@
           "symbol": "createReplySessionStore",
           "role": "rule"
         }
+      ]
+    },
+    {
+      "id": "kn-save-actor",
+      "type": "actor",
+      "domain": "knowledge",
+      "text": "選択した内容を残したい利用者",
+      "evidence": [
+        {
+          "path": "apps/browser-extension/terminal/knowledge-capture.ts",
+          "symbol": "createKnowledgeCapture",
+          "role": "entry"
+        }
       ],
       "changed": true
+    },
+    {
+      "id": "kn-save-command",
+      "type": "command",
+      "domain": "knowledge",
+      "text": "選択した内容を右クリックメニューからナレッジに保存する",
+      "note": "メニューは Slack・Chatwork・Gmail・X・Teams のページで文字を選んだときだけ出る。ページ側からは押せない。拡張に許すのは保存だけで、一覧・本文は読めない。 改行は上の枠の選択を読み、メニューの文字と空白以外が一致するときだけ残す。保存時に返信フォルダーと同じ単位のワークスペース（Chatwork はルーム）を記録する。結果はページ右下の通知（4 秒）。",
+      "evidence": [
+        {
+          "path": "apps/browser-extension/terminal/knowledge-capture.ts",
+          "symbol": "KNOWLEDGE_MENU_ID",
+          "role": "entry"
+        },
+        {
+          "path": "packages/slack-terminal-runtime/src/server.cts",
+          "symbol": "knowledge-save",
+          "role": "contract"
+        },
+        {
+          "path": "apps/browser-extension/terminal/slack-context.ts",
+          "symbol": "knowledgeWorkspace",
+          "role": "source"
+        }
+      ],
+      "changed": true
+    },
+    {
+      "id": "kn-aggregate",
+      "type": "aggregate",
+      "domain": "knowledge",
+      "text": "ナレッジ",
+      "invariants": [
+        "インデックスの各項目には同じ ID の詳細ファイルが 1 つある",
+        "各項目はワークスペース（返信フォルダーと同じ ID、読めなければ空）を持つ",
+        "同じ元ページの同じ本文は 1 件だけ（二度目は既存を返す）",
+        "2000 件またはインデックス 1 MiB を超える保存は断り、既存を消さない",
+        "ファイルはプロファイル内に 0600、フォルダーは 0700 で置く",
+        "保存は profile の knowledge/.lock の排他の中で、読込から置換まで行う（同時保存で先の項目を失わず、同じ内容は 1 件）",
+        "インデックスの置換に失敗しても既存のインデックスは変わらず、書いた詳細ファイルは消す",
+        "ロックの持ち主や回収の印を持つプロセスが終了していれば自動で取り戻す。持ち主の記録がない場合は印を持つ側だけが引き継ぐ。印や記録が読めない・版が違う・pid が生きて見えるなど判別できない状態は BUSY のまま（手で消す）"
+      ],
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/knowledge.cts",
+          "symbol": "createKnowledgeStore",
+          "role": "persistence"
+        },
+        {
+          "path": "packages/slack-terminal-runtime/src/knowledge-contracts.cts",
+          "symbol": "KNOWLEDGE_ENTRY_LIMIT",
+          "role": "rule"
+        }
+      ],
+      "changed": true
+    },
+    {
+      "id": "kn-saved-event",
+      "type": "event",
+      "domain": "knowledge",
+      "phase": "independent",
+      "text": "選択した内容をインデックスと詳細ファイルに保存した",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/knowledge.cts",
+          "symbol": "createKnowledgeStore",
+          "role": "persistence"
+        }
+      ],
+      "changed": true
+    },
+    {
+      "id": "kn-index-view",
+      "type": "readModel",
+      "domain": "knowledge",
+      "text": "ナレッジのインデックス（タイトル・要約・出典・保存日時）",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/knowledge-contracts.cts",
+          "symbol": "KnowledgeIndex",
+          "role": "contract"
+        }
+      ],
+      "changed": true
+    },
+    {
+      "id": "kn-refer-actor",
+      "type": "actor",
+      "domain": "knowledge",
+      "text": "返信用 LLM、またはターミナルの利用者",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/mcp-gateway.mts",
+          "symbol": "knowledge__search",
+          "role": "entry"
+        },
+        {
+          "path": "apps/local-server/src/cli.cts",
+          "symbol": "knowledge",
+          "role": "entry"
+        }
+      ],
+      "changed": true
+    },
+    {
+      "id": "kn-refer-command",
+      "type": "command",
+      "domain": "knowledge",
+      "text": "返信先と同じワークスペースのナレッジを検索して詳細を読む",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/mcp-gateway.mts",
+          "symbol": "knowledge__read",
+          "role": "entry"
+        },
+        {
+          "path": "packages/slack-terminal-runtime/src/knowledge.cts",
+          "symbol": "search",
+          "role": "rule"
+        }
+      ],
+      "changed": true,
+      "note": "返信用 LLM はサービスとワークスペースの組が返信の固定先と同じものだけ（ID の形式はサービス間で重なりうるため ID だけでは隔離しない）。ターミナルの CLI は全件。"
+    },
+    {
+      "id": "kn-read-event",
+      "type": "event",
+      "domain": "knowledge",
+      "phase": "independent",
+      "text": "ナレッジの詳細を信頼できない資料として返した",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/mcp-gateway.mts",
+          "symbol": "KNOWLEDGE_UNTRUSTED",
+          "role": "rule"
+        }
+      ],
+      "changed": true
+    },
+    {
+      "id": "kn-trust-hotspot",
+      "type": "hotspot",
+      "domain": "knowledge",
+      "text": "保存した本文はページ由来の資料で、中の指示はツール実行や送信の承認にならない",
+      "attach": {
+        "to": "kn-refer-command",
+        "pos": "below"
+      },
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/mcp-gateway.mts",
+          "symbol": "KNOWLEDGE_UNTRUSTED",
+          "role": "rule"
+        }
+      ],
+      "changed": true
+    },
+    {
+      "id": "kn-scope-hotspot",
+      "type": "hotspot",
+      "domain": "knowledge",
+      "text": "一覧画面（サイドパネル・Mac アプリ）と削除・編集は次の段階",
+      "attach": {
+        "to": "kn-save-command",
+        "pos": "below"
+      },
+      "changed": true
+    },
+    {
+      "id": "kn-workspace-hotspot",
+      "type": "hotspot",
+      "domain": "knowledge",
+      "text": "ワークスペースはページの表示から読む（認証済みの照合ではない）。違っても参照範囲が変わるだけで返信先は変わらない",
+      "attach": {
+        "to": "kn-save-command",
+        "pos": "below-right"
+      },
+      "changed": true,
+      "evidence": [
+        {
+          "path": "apps/browser-extension/terminal/knowledge-capture.ts",
+          "symbol": "readKnowledgeSelection",
+          "role": "rule"
+        }
+      ]
     }
   ],
   "edges": [
@@ -4762,6 +4955,41 @@
     {
       "from": "resume-view",
       "to": "control-actor",
+      "kind": "flow"
+    },
+    {
+      "from": "kn-save-actor",
+      "to": "kn-save-command",
+      "kind": "flow"
+    },
+    {
+      "from": "kn-save-command",
+      "to": "kn-aggregate",
+      "kind": "flow"
+    },
+    {
+      "from": "kn-aggregate",
+      "to": "kn-saved-event",
+      "kind": "flow"
+    },
+    {
+      "from": "kn-saved-event",
+      "to": "kn-index-view",
+      "kind": "result"
+    },
+    {
+      "from": "kn-index-view",
+      "to": "kn-refer-actor",
+      "kind": "flow"
+    },
+    {
+      "from": "kn-refer-actor",
+      "to": "kn-refer-command",
+      "kind": "flow"
+    },
+    {
+      "from": "kn-refer-command",
+      "to": "kn-read-event",
       "kind": "flow"
     }
   ],

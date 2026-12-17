@@ -152,6 +152,14 @@
     "./management-mcp": {
       "types": "./src/management-mcp.mts",
       "default": "./src/management-mcp.mjs"
+    },
+    "./knowledge": {
+      "types": "./src/knowledge.cts",
+      "default": "./src/knowledge.cjs"
+    },
+    "./knowledge-contracts": {
+      "types": "./src/knowledge-contracts.cts",
+      "default": "./src/knowledge-contracts.cjs"
     }
   },
   "scripts": {

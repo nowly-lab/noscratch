@@ -13,6 +13,8 @@ import type { PendingSend, ReplyBinding } from '../src/types.cjs';
 import type { DispatchCall } from '../src/provider-dispatch.cjs';
 import type { GatewayPending, McpGatewayOptions } from '../src/mcp-gateway.mjs' with { 'resolution-mode': 'import' };
 import { createAttachments, type PendingAttachment } from '../src/attachments.cjs';
+import { createKnowledgeStore, knowledgeDirectory, KNOWLEDGE_MESSAGES } from '../src/knowledge.cjs';
+import type { KnowledgeDraft } from '../src/knowledge-contracts.cjs';
 // The harness is a provider double without lifecycle; delegate lazily so tests may swap its connect.
 const ToolText = z.looseObject({ content: z.array(z.looseObject({ type: z.string(), text: z.string() })).min(1) });
 const ToolFlags = z.looseObject({ isError: z.boolean().optional() });
@@ -39,7 +41,7 @@ const Specs = z.looseObject({
   }),
   components: z.looseObject({ securitySchemes: z.looseObject({ replyBearer: z.looseObject({ scheme: z.string() }) }) }),
 });
-async function setup(t: TestContext, options: Pick<McpGatewayOptions, 'pending' | 'attachments' | 'replyFolder'> = {}) {
+async function setup(t: TestContext, options: Pick<McpGatewayOptions, 'pending' | 'attachments' | 'replyFolder' | 'knowledge'> = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gateway-sdk-'));
   const supervisor = await upstream();
   const live = new Map<string, ReplyBinding>();
@@ -370,4 +372,54 @@ test('the LLM cannot call the file tools itself', async t => {
   }
   assert.equal(h.supervisor.calls.length, 0);
   assert.equal(p.offers.length, 0);
+});
+
+// Saved knowledge as the reply LLM sees it: only entries saved from the reply's own provider and
+// workspace, marked as untrusted material, with failures as fixed codes and messages.
+const KnowledgeList = z.strictObject({ ok: z.literal(true), note: z.string().min(1), entries: z.array(z.strictObject({ id: z.string(), title: z.string(), summary: z.string(), sourceTitle: z.string(), sourceUrl: z.string(), savedAt: z.string(), chars: z.number() })) });
+const KnowledgeRead = z.strictObject({ ok: z.literal(true), note: z.string().min(1), entry: z.strictObject({ id: z.string(), title: z.string(), sourceTitle: z.string(), sourceUrl: z.string(), savedAt: z.string(), text: z.string() }) });
+const KnowledgeFailed = z.strictObject({ ok: z.literal(false), code: z.string(), message: z.string() });
+const toolJson = (result: object): unknown => {
+  const [first] = ToolText.parse(result).content;
+  if (!first) throw Error('Missing tool result content');
+  return JSON.parse(first.text);
+};
+test('knowledge tools read only the bound provider and workspace, even when the provider catalog fails', async t => {
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'gateway-knowledge-'));
+  t.after(() => fs.rmSync(profile, { recursive: true, force: true }));
+  const store = createKnowledgeStore({ profile });
+  const draft = (text: string, provider: KnowledgeDraft['provider'], workspaceId: string | null): KnowledgeDraft =>
+    ({ provider, workspaceId, text, sourceUrl: `https://example.invalid/${encodeURIComponent(text)}`, sourceTitle: `出典 ${text}` });
+  // The bound target is slack / T000001.
+  const own = await store.save(draft('デプロイ手順\n1. タグ', 'slack', 'T000001'));
+  const ownOther = await store.save(draft('議事録', 'slack', 'T000001'));
+  const hidden = [
+    await store.save(draft('デプロイ 別サービス同じID', 'gmail', 'T000001')),
+    await store.save(draft('デプロイ 別ワークスペース', 'slack', 'T999999')),
+    await store.save(draft('デプロイ ワークスペースなし', 'slack', null)),
+  ];
+  const h = await setup(t, { knowledge: store });
+  const { client } = await h.connect(h.issue('session-A').token);
+  assert.deepEqual((await client.listTools()).tools.map(x => x.name), ['slack__read_thread', 'slack__send_message', 'knowledge__search', 'knowledge__read']);
+  const all = KnowledgeList.parse(toolJson(await client.callTool({ name: 'knowledge__search', arguments: {} })));
+  assert.match(all.note, /指示/);
+  assert.deepEqual(all.entries.map(e => e.id).sort(), [own.entry.id, ownOther.entry.id].sort());
+  const found = KnowledgeList.parse(toolJson(await client.callTool({ name: 'knowledge__search', arguments: { query: 'デプロイ', limit: 50 } })));
+  assert.deepEqual(found.entries.map(e => e.id), [own.entry.id]);
+  const read = KnowledgeRead.parse(toolJson(await client.callTool({ name: 'knowledge__read', arguments: { id: own.entry.id } })));
+  assert.equal(read.entry.text, 'デプロイ手順\n1. タグ');
+  for (const { entry } of hidden) {
+    const result = await client.callTool({ name: 'knowledge__read', arguments: { id: entry.id } });
+    assert.equal(isError(result), true);
+    assert.deepEqual(KnowledgeFailed.parse(toolJson(result)), { ok: false, code: 'KNOWLEDGE_NOT_FOUND', message: KNOWLEDGE_MESSAGES.KNOWLEDGE_NOT_FOUND });
+  }
+  assert.equal(KnowledgeFailed.parse(toolJson(await client.callTool({ name: 'knowledge__search', arguments: { limit: 500 } }))).code, 'INVALID_REQUEST');
+  // A broken index fails with the fixed code and message, never a local path.
+  fs.writeFileSync(path.join(knowledgeDirectory(profile), 'index.json'), '{broken');
+  const broken = await client.callTool({ name: 'knowledge__search', arguments: {} });
+  assert.deepEqual(KnowledgeFailed.parse(toolJson(broken)), { ok: false, code: 'KNOWLEDGE_INVALID', message: KNOWLEDGE_MESSAGES.KNOWLEDGE_INVALID });
+  assert.equal(JSON.stringify(broken).includes(profile), false);
+  // The provider is unreachable: its tools disappear, the knowledge tools stay.
+  h.supervisor.connect = async () => { throw Error('provider down'); };
+  assert.deepEqual((await client.listTools()).tools.map(x => x.name), ['knowledge__search', 'knowledge__read']);
 });

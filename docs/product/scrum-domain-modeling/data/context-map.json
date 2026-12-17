@@ -20,13 +20,15 @@
         "Native Messaging",
         "loopback WebSocket",
         "executeRequest",
-        "x__open_composer の結果を検証し、X 公式投稿画面を新しいタブで開く"
+        "x__open_composer の結果を検証し、X 公式投稿画面を新しいタブで開く",
+        "選択文字の右クリックメニューからナレッジ保存を要求する（knowledge-save のみ）"
       ],
       "domains": [
         "setup",
         "capture",
         "permission",
-        "reply"
+        "reply",
+        "knowledge"
       ],
       "evidence": [
         {
@@ -38,8 +40,14 @@
           "path": "apps/browser-extension/terminal/x-composer.ts",
           "symbol": "openXComposer",
           "role": "rule"
+        },
+        {
+          "path": "apps/browser-extension/terminal/knowledge-capture.ts",
+          "symbol": "createKnowledgeCapture",
+          "role": "rule"
         }
-      ]
+      ],
+      "changed": true
     },
     {
       "id": "runtime",
@@ -49,7 +57,8 @@
       "owns": [
         "セッション Map",
         "プロファイル設定",
-        "終了処理待ち"
+        "終了処理待ち",
+        "ナレッジ（knowledge/index.json と entries/<ID>.md）"
       ],
       "contract": [
         "Command / Event",
@@ -59,15 +68,22 @@
       "domains": [
         "reply",
         "session",
-        "setup"
+        "setup",
+        "knowledge"
       ],
       "evidence": [
         {
           "path": "packages/slack-terminal-runtime/src/sessions.cts",
           "symbol": "createSessionManager",
           "role": "rule"
+        },
+        {
+          "path": "packages/slack-terminal-runtime/src/knowledge.cts",
+          "symbol": "createKnowledgeStore",
+          "role": "persistence"
         }
-      ]
+      ],
+      "changed": true
     },
     {
       "id": "gateway",
@@ -82,11 +98,13 @@
       "contract": [
         "catalog",
         "dispatch",
-        "BoundTarget"
+        "BoundTarget",
+        "knowledge__search / knowledge__read（読み取り専用、本文は信頼できない資料）"
       ],
       "domains": [
         "capture",
-        "send"
+        "send",
+        "knowledge"
       ],
       "evidence": [
         {
@@ -94,7 +112,8 @@
           "symbol": "createProviderDispatcher",
           "role": "rule"
         }
-      ]
+      ],
+      "changed": true
     },
     {
       "id": "bridge",
@@ -187,13 +206,15 @@
       "contract": [
         "checkLlmReadiness",
         "サービス管理コマンド",
-        "slack-terminal mcp（stdio MCP）"
+        "slack-terminal mcp（stdio MCP）",
+        "knowledge list / knowledge show <ID>（サービス停止中もプロファイルから読む）"
       ],
       "domains": [
         "connection",
         "send",
         "session",
-        "setup"
+        "setup",
+        "knowledge"
       ],
       "evidence": [
         {
@@ -201,7 +222,8 @@
           "symbol": "checkLlmReadiness",
           "role": "rule"
         }
-      ]
+      ],
+      "changed": true
     },
     {
       "id": "installation",

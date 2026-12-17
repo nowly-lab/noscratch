@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { ReplyContext, WorkspaceFolder } from "./reply-contracts.cjs";
 import {Provider,Preferences,Role} from './reply-preferences-contracts.cjs';
+import { KnowledgeDraft, KnowledgeIndexEntry } from './knowledge-contracts.cjs';
 import type { PendingSend as PendingSendValue, ReplyMeta as ReplyMetaValue, Command as CommandValue, Session as SessionValue, Snapshot as SnapshotValue, Response as ResponseValue, TerminalEvent, ManagementEvent as ManagementEventValue, ServerEvent as ServerEventValue } from "./types.cjs";
 const id = z.string().min(1).max(128);
 const base = { appId: id };
@@ -10,6 +11,8 @@ export const Command: z.ZodType<CommandValue> = z.discriminatedUnion("op", [
   z.strictObject({op:z.literal("reply-readiness"),...base,provider:Provider,llm:z.enum(["claude","codex"]).optional()}),
   z.strictObject({op:z.literal("reply-preferences"),...base,provider:Provider,preferences:Preferences.optional()}),
   z.strictObject({ op: z.literal("choose-directory"), ...base, requestId: id }),
+  // Saves text selected in the browser as knowledge; the only knowledge op the extension has.
+  z.strictObject({ op: z.literal("knowledge-save"), ...base, requestId: id, knowledge: KnowledgeDraft }),
   z.strictObject({ op: z.literal("reply-start"), ...base, requestId: id, issuedAt: z.number().int().nonnegative(), captureId: id, context: ReplyContext }),
   z.strictObject({ op: z.literal("workspace-folder"), ...base, requestId: id, workspace: WorkspaceFolder, cwd: z.string().min(1).max(4096).optional() }),
   z.strictObject({ op: z.literal("list"), ...base }),
@@ -85,6 +88,7 @@ export const Snapshot: z.ZodType<SnapshotValue> = z.strictObject({
 const Value = z.union([
   z.strictObject({provider:Provider,preferences:Preferences,engine:z.strictObject({llm:z.enum(['claude','codex']),state:z.enum(['ready','app_required','install_required','login_required','update_required']),code:z.string().nullable()})}),
   z.strictObject({provider:Provider,preferences:Preferences}),
+  z.strictObject({ knowledge: KnowledgeIndexEntry, created: z.boolean() }),
   z.strictObject({ cwd: z.string().nullable() }),
   z.strictObject({ workspaceId: id, cwd: z.string() }),
   Session,

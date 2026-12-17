@@ -80,5 +80,6 @@ import type { CapturedMessage, ReplyTarget } from './content-script-globals.js';
     const title = (document.querySelector('[data-tid="chat-title"]')?.textContent || '').trim().slice(0, 60);
     return { provider: 'teams', workspaceId, workspaceName: ('Teams · ' + (title || 'チャット')).slice(0, 200), accountId: mri, channelId: chat, threadTs: chat, messageTs: selected.ts, messages, completeness: 'partial', note: `画面に表示されているメッセージ${messages.length}件を使用します。表示されていない過去のメッセージ、添付内容は含みません。` };
   }
-  globalThis.teamsReplyCapture = { rows, read, capture, identity, anchor: (row: Element) => row, ctaHost: (row: Element) => row, subscribe, selection: () => [account(), openChat()] };
+  const knowledgeWorkspace = async (): Promise<string | null> => { const mri = account(); if (!mri) return null; const id = await workspaceOf(mri); return account() === mri ? id : null; };
+  globalThis.teamsReplyCapture = { rows, read, capture, identity, knowledgeWorkspace, anchor: (row: Element) => row, ctaHost: (row: Element) => row, subscribe, selection: () => [account(), openChat()] };
 })();

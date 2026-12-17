@@ -198,7 +198,8 @@ test("shutdown completion settles with its release error while preserving an amb
       staticRoot: f.profile,
       defaultCwd: f.profile,
       spawnPty: fakePty,
-      timeoutMs: 15,
+      // Also bounds the identity probe; 15 ms timed out on a loaded machine.
+      timeoutMs: 250,
     });
   const directory = path.join(f.profile, "service-running.lock");
   fs.mkdirSync(path.join(directory, "reclaim"), { mode: 0o700 });

@@ -23,6 +23,7 @@ import { loadPtySpawn } from './owned-children.cjs';
 import { connectable, type ProviderSupervisor } from './provider-client.cjs';
 import type { ServiceDescriptor } from './descriptor.cjs';
 import type { McpGateway } from './mcp-gateway.mjs';
+import { createKnowledgeStore } from './knowledge.cjs';
 import type { Llm, LlmReadiness, RuntimeDiagnostic, SpawnPty, SpawnReply } from './types.cjs';
 export type { Pty, PtyOptions, RuntimeDiagnostic } from './types.cjs';
 export type { ProviderSupervisor } from './provider-client.cjs';
@@ -107,9 +108,12 @@ export async function createRuntime({
     directory.remove(event.sessionId);
     pending.discard(event.sessionId);
   });
+  // One knowledge store: the extension saves through the manager, the reply LLM reads through the gateway.
+  const knowledge = createKnowledgeStore({ profile });
   const manager = createReplyManager({
     manager: base,
     directory,
+    knowledge,
     userData: profile,
     checkLlm,
     defaultDirectory: defaultCwd,
@@ -186,7 +190,7 @@ export async function createRuntime({
         if (stopping) throw Error('STOPPED');
         if (connectable(providers)) {
           const {createMcpGateway}=await import('./mcp-gateway.mjs');
-          gateway=await createMcpGateway({supervisor:providers,bindings:replyBindings,pending,attachments,replyFolder:sessionId=>manager.list().find(session=>session.id===sessionId)?.cwd??null,ledger:createOperationLedger({profile}),beginUpdateWork:()=>manager.beginUpdateWork(),activity:(id,type)=>{void manager.recordActivity(id,type,now());}});
+          gateway=await createMcpGateway({supervisor:providers,bindings:replyBindings,pending,attachments,replyFolder:sessionId=>manager.list().find(session=>session.id===sessionId)?.cwd??null,ledger:createOperationLedger({profile}),beginUpdateWork:()=>manager.beginUpdateWork(),knowledge,activity:(id,type)=>{void manager.recordActivity(id,type,now());}});
         }
         if (stopping) throw Error('STOPPED');
         const status = await server.start();

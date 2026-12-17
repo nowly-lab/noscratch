@@ -126,6 +126,7 @@ test('reply prompt uses bound schema, sends through the bound tool and fixes Gma
     assert.match(prompt, /operationId/);
     assert.match(prompt, /text/);
     assert.match(prompt, new RegExp(`${provider}__send_message`));
+    assert.match(prompt, /knowledge__search/);
     assert.doesNotMatch(prompt, /Gmailの送信・下書き保存は未対応/);
     if (provider === 'gmail') assert.match(prompt, /全員に返信/);
     else assert.doesNotMatch(prompt, /全員に返信/);

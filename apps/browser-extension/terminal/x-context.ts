@@ -114,5 +114,6 @@ import type { CapturedMessage, Cta, FetchThread, ReplyMode, ReplyTarget } from '
   };
   const ctaHost = (row: Element): Element =>
     (isCompose(row) ? row.querySelector('[data-testid="tweetButtonInline"]')?.parentElement : row.querySelector('[role="group"]')) ?? row;
-  globalThis.xReplyCapture = { rows, read, capture, identity, anchor, ctas, ctaHost, prepareRows, subscribe, selection: (row: Element) => [handle(), read(row)?.ts, location.pathname] };
+  const knowledgeWorkspace = async (): Promise<string | null> => { const me = handle()?.toLowerCase(); if (!me) return null; const id = await digest(me); return handle()?.toLowerCase() === me ? id : null; };
+  globalThis.xReplyCapture = { rows, read, capture, identity, anchor, ctas, ctaHost, prepareRows, subscribe, knowledgeWorkspace, selection: (row: Element) => [handle(), read(row)?.ts, location.pathname] };
 })();

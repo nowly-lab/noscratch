@@ -20,6 +20,9 @@ import { managementCredential } from "./settings.cjs";
 import { nacl, b64, bytes, seal, open } from "./crypto.cjs";
 import { errorCode, errorMessage } from "./errors.cjs";
 import { MANAGEMENT_FRAME_BYTES } from "./contracts.cjs";
+import { acquireProfileLock } from "./profile-lock.cjs";
+// The lock moved to its own module; keep the service-owner export for existing callers.
+export { acquireProfileLock };
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 // Reads one property of an untrusted parsed JSON value (undefined for primitives).
 const field = (value: unknown, key: string): unknown =>
@@ -354,121 +357,6 @@ export function createLaunchAgent({
   };
 }
 const launchAgent = createLaunchAgent();
-export async function acquireProfileLock({
-  profile,
-  name = "service.lock",
-  timeoutMs = 10000,
-  fs = nodeFs,
-}: { profile: string; name?: string; timeoutMs?: number; fs?: FileSystem }): Promise<() => Promise<void>> {
-  privateProfile(profile, fs);
-  const directory = path.join(profile, name),
-    token = randomUUID(),
-    deadline = Date.now() + timeoutMs;
-  while (true) {
-    let acquired = false;
-    try {
-      fs.mkdirSync(directory, { mode: 0o700 });
-      acquired = true;
-    } catch (error) {
-      if (errorCode(error) !== "EEXIST") throw error;
-    }
-    if (acquired) {
-      try {
-        atomicWrite(
-          path.join(directory, "owner.json"),
-          { pid: process.pid, token },
-          fs,
-        );
-      } catch (error) {
-        fs.rmdirSync(directory);
-        throw error;
-      }
-      break;
-    }
-    let info;
-    try {
-      info = fs.lstatSync(directory);
-    } catch (error) {
-      if (errorCode(error) === "ENOENT") continue;
-      throw error;
-    }
-    if (
-      info.isSymbolicLink() ||
-      !info.isDirectory() ||
-      (process.getuid && info.uid !== process.getuid())
-    ) {
-      throw failure("UNSAFE_PROFILE", "Unsafe service lock");
-    }
-    // Reclaim only a provably dead owner. The nested reclaim lock prevents two
-    // starters from removing each other's newly acquired transaction lock.
-    const reclaim = path.join(directory, "reclaim");
-    let reclaiming = false;
-    try {
-      fs.mkdirSync(reclaim, { mode: 0o700 });
-      reclaiming = true;
-      let owner: unknown;
-      try {
-        owner = JSON.parse(readPrivate(path.join(directory, "owner.json"), fs) ?? "null");
-      } catch {}
-      const pid = field(owner, "pid");
-      if (typeof pid === "number" && Number.isInteger(pid) && pid > 0) {
-        let dead = false;
-        try {
-          process.kill(pid, 0);
-        } catch (error) {
-          dead = errorCode(error) === "ESRCH";
-        }
-        if (dead) {
-          // Keep the owner record and exclusive reclaim marker together until
-          // the original lock name is atomically free for the next contender.
-          const retired = directory + ".reclaimed." + randomUUID();
-          fs.renameSync(directory, retired);
-          reclaiming = false;
-          fs.rmSync(retired, { recursive: true });
-          continue;
-        }
-      }
-    } catch (error) {
-      if (!["EEXIST", "ENOENT"].includes(errorCode(error) ?? "")) throw error;
-    } finally {
-      if (reclaiming) fs.rmdirSync(reclaim);
-    }
-    if (Date.now() >= deadline)
-      throw failure(
-        "PROFILE_LOCKED",
-        "Profile is locked by another service operation",
-      );
-    await sleep(Math.min(25, Math.max(1, deadline - Date.now())));
-  }
-  let releasing: Promise<void> | undefined;
-  return () => {
-    if (!releasing)
-      releasing = (async () => {
-        const reclaim = path.join(directory, "reclaim");
-        const releaseDeadline = Date.now() + timeoutMs;
-        while (true) {
-          try {
-            fs.mkdirSync(reclaim, { mode: 0o700 });
-            break;
-          } catch (error) {
-            if (errorCode(error) === "ENOENT") return;
-            if (errorCode(error) !== "EEXIST") throw error;
-            if (Date.now() >= releaseDeadline)
-              throw failure(
-                "PROFILE_LOCKED",
-                "Cannot release profile lock while reclamation is in progress",
-              );
-            await sleep(1);
-          }
-        }
-        const current = readPrivate(path.join(directory, "owner.json"), fs);
-        if (current && field(JSON.parse(current), "token") === token)
-          fs.rmSync(directory, { recursive: true });
-        else fs.rmdirSync(reclaim);
-      })();
-    return releasing;
-  };
-}
 export async function probeIdentity({
   descriptor,
   credential,
