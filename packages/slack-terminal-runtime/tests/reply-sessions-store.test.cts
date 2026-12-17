@@ -125,15 +125,16 @@ test('a waiting send of the other kind is dropped on restore', async () => {
   ];
   for (const { reply: saved, restored } of cases) {
     const tools: string[] = [];
-    await restoreReplies({
+    const count = await restoreReplies({
       saved: [saved], directory: createReplyDirectory(), now: () => 5,
-      bindings: { registerCapture: () => 'ref' }, pending: { restore: (_binding, waiting) => { tools.push(waiting.toolName); return assert.fail('restored'); } },
+      bindings: { registerCapture: () => 'ref' }, pending: { restore: (binding, waiting) => { tools.push(waiting.toolName); const { files: _files, attempt: _attempt, ...rest } = waiting; return { ...rest, sessionId: binding.sessionId, maxLength: 32000, state: 'waiting', attachments: [], maxAttachments: 0, maxAttachmentBytes: 0 }; } },
       manager: {
         appId: 'app',
         async createReplySession() { return { ok: true, value: { id: saved.sessionId, generation: 'g2', title: '', cwd: '/tmp', state: 'running', exitCode: null, controller: null, cols: 1, rows: 1, sequence: 0 } }; },
         publish: () => {},
       },
-    }).catch(() => {});
+    });
+    assert.equal(count, 1, 'the reply itself always comes back');
     assert.deepEqual(tools, restored, saved.pending?.toolName);
   }
 });
