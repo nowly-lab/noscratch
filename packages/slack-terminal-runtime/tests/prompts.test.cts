@@ -50,39 +50,43 @@ test('the no-MCP knowledge prompt writes knowledge.md and has no tool', () => {
   assert.ok(replyPrompt(contexts.x, roles, 'files').includes('AWAITING_USER_CONFIRMATION'));
 });
 
-// The command each files-mode prompt shows, filled the way the prompt says, and copied with the
-// indent a terminal copy adds, must write the file in zsh and bash.
-const fallback = (prompt: string, file: string) => {
+// The command each files-mode prompt shows holds nothing the LLM writes: copied with the indent a
+// terminal copy adds, it waits for Enter and writes the clipboard (a stand-in pbpaste here).
+const commandFor = (prompt: string, file: string) => {
   const block = [...prompt.matchAll(/```\n([\s\S]*?)\n```/g)].map(match => match[1]!).find(text => text.includes(`"$noscratch_dir/${file}"`));
   assert.ok(block, file);
   return block;
 };
 
-test('every files-mode prompt shows a paste-ready command for when the file cannot be written', async (t) => {
+test('every files-mode prompt shows a fixed paste-ready command for when the file cannot be written', async (t) => {
   const cases = [
     [replyPrompt(contexts.slack, roles, 'files'), 'send.md', 'send'],
     [replyPrompt(contexts.x, roles, 'files'), 'send.md', 'send'],
     [replyPrompt(contexts.gmail, roles, 'files'), 'send.md', 'send'],
     [knowledgePrompt(contexts.slack, '残したい内容', 'files'), 'knowledge.md', 'knowledge'],
   ] as const;
-  const body = "It's 「確認」 $PATH `x` \\ !!\n2行目";
+  const body = "It's 「確認」 $PATH `x` \\ !!\n'; touch PWNED; '";
   for (const [prompt, file, kind] of cases) {
-    const block = fallback(prompt, file);
-    assert.ok(block.startsWith(OUTBOX_SHELL_PLACEHOLDER), block);
-    assert.ok(prompt.includes("'\\''"), 'escape rule');
+    const block = commandFor(prompt, file);
+    assert.ok(block.startsWith(`${OUTBOX_SHELL_PLACEHOLDER}\n`), block);
+    assert.equal(block.split('\n').length, 2, 'only the folder and the fixed command');
     for (const shell of ['/bin/zsh', '/bin/bash']) {
       const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'noscratch-prompt-'));
       t.after(() => fs.rmSync(profile, { recursive: true, force: true }));
       const seen: OutboxBody[] = [];
       const outbox = createOutbox({ profile, sessionId: 'a1', debounceMs: 10_000, async onFile(b) { seen.push(b); return { ok: true, status: 'AWAITING_USER_CONFIRMATION' }; } });
       t.after(() => outbox.dispose());
-      const filled = block.replace(OUTBOX_SHELL_PLACEHOLDER, outboxShellLines(outbox.files.dir)).replace('<本文>', body.replaceAll("'", "'\\''"));
-      execFileSync(shell, ['-c', filled.split('\n').map(line => `  ${line}`).join('\n')]);
+      fs.writeFileSync(path.join(profile, 'clipboard'), body.split('\n').map(line => `  ${line}`).join('\n'));
+      fs.writeFileSync(path.join(profile, 'pbpaste'), `#!/bin/sh\ncat '${path.join(profile, 'clipboard')}'\n`, { mode: 0o755 });
+      const script = block.replace(OUTBOX_SHELL_PLACEHOLDER, outboxShellLines(outbox.files.dir)).split('\n').map(line => `  ${line}`).join('\n');
+      execFileSync(shell, ['-c', script], { cwd: profile, input: '\n', env: { ...process.env, PATH: `${profile}:${process.env.PATH}` } });
       await outbox.flush();
       assert.deepEqual(seen, [{ kind, text: body, attachments: [] }], `${file} ${shell}`);
+      assert.equal(fs.existsSync(path.join(profile, 'PWNED')), false);
     }
   }
   const slack = replyPrompt(contexts.slack, roles, 'files');
-  assert.ok(slack.includes('"$noscratch_dir/attachments.txt"'));
-  assert.ok(!replyPrompt(contexts.gmail, roles, 'files').includes('attachments.txt'));
+  assert.ok(commandFor(slack, 'attachments.txt'));
+  assert.ok(slack.indexOf('"$noscratch_dir/attachments.txt"') < slack.lastIndexOf('"$noscratch_dir/send.md"'));
+  assert.ok(!replyPrompt(contexts.gmail, roles, 'files').includes('attachments.txt"'));
 });

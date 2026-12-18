@@ -200,43 +200,62 @@ test('the sweep never follows an outbox folder replaced by a link', (t) => {
   assert.equal(fs.readFileSync(path.join(elsewhere, 'keep.md'), 'utf8'), 'keep');
 });
 
-// No-MCP fallback: when the LLM cannot write the file, the person pastes a command into their own
-// terminal. Copying from the LLM's terminal indents every line, so the command must survive that.
+// No-MCP fallback: when the LLM cannot write the file, the person runs a fixed command in their own
+// terminal that waits for Enter and writes the clipboard. Tests use a pbpaste that prints a file, so
+// the real clipboard is never read; copying from the LLM's terminal indents every line.
 const SHELLS = ['/bin/zsh', '/bin/bash'];
 const indent = (text: string) => text.split('\n').map(line => `  ${line}`).join('\n');
-const command = (dir: string, body: string, file = 'send.md') => `${outboxShellLines(dir)}\nprintf '%s' '\n${body.replaceAll("'", "'\\''")}\n' >| "$noscratch_dir/${file}"`;
+const pasteRun = (t: { after(fn: () => void): void }, shell: string, script: string, clipboard: string) => {
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'noscratch-pbpaste-'));
+  t.after(() => fs.rmSync(bin, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(bin, 'clipboard'), clipboard);
+  fs.writeFileSync(path.join(bin, 'pbpaste'), `#!/bin/sh\ncat '${path.join(bin, 'clipboard')}'\n`, { mode: 0o755 });
+  return execFileSync(shell, ['-c', script], { cwd: bin, input: '\n', encoding: 'utf8', env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } });
+};
+const command = (dir: string, file = 'send.md') => `${outboxShellLines(dir)}\necho 本文をコピーしたらEnter; read -r _; pbpaste >| "$noscratch_dir/${file}"`;
 
-test('the shell lines set $noscratch_dir to the outbox in zsh and bash, in short lines', (t) => {
+test('the shell lines set $noscratch_dir to the outbox in zsh and bash, in lines that never wrap', (t) => {
   const base = profileDir(t);
-  for (const dir of [path.join(base, 'Application Support', "it's", 'outbox', SESSION), '/Users/someone/Library/Application Support/Noscratch/profile/outbox/' + SESSION]) {
+  for (const dir of [path.join(base, 'Application Support', "it's", 'outbox', SESSION), path.join(base, '書類フォルダーの名前がとても長い場合のテスト', '😀', SESSION)]) {
     const lines = outboxShellLines(dir);
-    assert.ok(lines
-    .split('\n').every((line: string) => line.length <= 60), lines);
+    const width = (line: string) => [...line].reduce((sum, char) => sum + (char.codePointAt(0)! < 0x1100 ? 1 : 2), 0);
+    assert.ok(lines.split('\n').every((line: string) => width(line) <= 60), lines);
     for (const shell of SHELLS) assert.equal(execFileSync(shell, ['-c', `${indent(lines)}\nprintf %s "$noscratch_dir"`], { encoding: 'utf8' }), dir, shell);
   }
 });
 
-test('a pasted command, indented by the copy, writes the body and the panel gets it unindented', async (t) => {
-  const body = "Don't miss it!  \n  価格は $HOME や `date` や \\n ではなく \"そのまま\"\n\n!! 最後の行 '";
+test('the pasted command writes the copied text as it is: nothing in it runs', async (t) => {
+  const body = "Don't miss it!  \n  価格は $HOME や `date` や \\n ではなく \"そのまま\"\n'; touch PWNED; '\n!! 最後の行 '";
   for (const shell of SHELLS) {
     const profile = profileDir(t);
     const { outbox, seen } = open(profile);
     t.after(() => outbox.dispose());
-    execFileSync(shell, ['-c', indent(command(outbox.files.dir, body))], { env: { ...process.env, HISTFILE: '/dev/null' } });
+    pasteRun(t, shell, indent(command(outbox.files.dir)), indent(body) + '\n');
     await outbox.flush();
     assert.deepEqual(seen, [{ kind: 'send', text: body.replace(/ +$/gm, ''), attachments: [] }], shell);
+    assert.equal(fs.existsSync(path.join(path.dirname(outbox.files.dir), 'PWNED')), false);
   }
 });
 
-test('a command for attachments and send, and one for knowledge, also work after an existing file (noclobber)', async (t) => {
+test('attachments then send, and knowledge, also work over an existing file (noclobber)', async (t) => {
   const profile = profileDir(t);
   const { outbox, seen } = open(profile);
   t.after(() => outbox.dispose());
   fs.writeFileSync(outbox.files.knowledge, 'old');
-  execFileSync('/bin/zsh', ['-c', `setopt noclobber\n${indent(command(outbox.files.dir, 'ナレッジ\n本文', 'knowledge.md'))}`]);
-  execFileSync('/bin/zsh', ['-c', `${indent(command(outbox.files.dir, 'report.pdf', 'attachments.txt'))}\n${indent(command(outbox.files.dir, '返信'))}`]);
+  pasteRun(t, '/bin/zsh', `setopt noclobber\n${indent(command(outbox.files.dir, 'knowledge.md'))}`, 'ナレッジ\n本文');
+  pasteRun(t, '/bin/zsh', indent(command(outbox.files.dir, 'attachments.txt')), '  report.pdf\n  notes/a.txt\n');
+  pasteRun(t, '/bin/zsh', indent(command(outbox.files.dir)), '返信');
   await outbox.flush();
-  assert.deepEqual(seen, [{ kind: 'knowledge', text: 'ナレッジ\n本文', attachments: [] }, { kind: 'send', text: '返信', attachments: ['report.pdf'] }]);
+  assert.deepEqual(seen, [{ kind: 'knowledge', text: 'ナレッジ\n本文', attachments: [] }, { kind: 'send', text: '返信', attachments: ['report.pdf', 'notes/a.txt'] }]);
+});
+
+test('a huge file is normalized without overflowing the stack', async (t) => {
+  const profile = profileDir(t);
+  const { outbox, seen } = open(profile);
+  t.after(() => outbox.dispose());
+  fs.writeFileSync(outbox.files.send, '  a\n'.repeat(200_000));
+  await outbox.flush();
+  assert.equal(seen[0]?.text, 'a\n'.repeat(200_000).trimEnd());
 });
 
 test('text the LLM wrote itself keeps its own indentation', async (t) => {

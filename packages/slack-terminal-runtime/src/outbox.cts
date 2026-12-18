@@ -44,22 +44,31 @@ export function outboxPaths(profile: string, sessionId: string): OutboxFiles {
 }
 
 const shellQuote = (text: string) => `'${text.replaceAll("'", `'\\''`)}'`;
+// Terminal columns a character takes: wide (CJK, emoji) counts 2, so a piece never wraps.
+const columns = (char: string) => (char.codePointAt(0)! < 0x1100 ? 1 : 2);
 
-// zsh and bash lines that set $noscratch_dir to dir. Each piece of the path is at most 40 characters,
-// so no line is wrapped when copied from the LLM's 100-column terminal; an indent the copy adds is
-// harmless before an assignment.
+// zsh and bash lines that set $noscratch_dir to dir. Each piece of the path takes at most 36 columns,
+// split between whole characters, so no line wraps when copied from the LLM's 100-column terminal;
+// an indent the copy adds is harmless before an assignment.
 export function outboxShellLines(dir: string): string {
-  const pieces = Array.from({ length: Math.ceil(dir.length / 40) }, (_, i) => dir.slice(i * 40, i * 40 + 40));
-  return pieces.map((piece, i) => `noscratch_dir${i ? '+' : ''}=${shellQuote(piece)}`).join('\n');
+  const pieces: string[] = [];
+  let piece = '', width = 0;
+  for (const char of dir) {
+    if (width + columns(char) > 36) { pieces.push(piece); piece = ''; width = 0; }
+    piece += char;
+    width += columns(char);
+  }
+  pieces.push(piece);
+  return pieces.map((part, i) => `noscratch_dir${i ? '+' : ''}=${shellQuote(part)}`).join('\n');
 }
 
-// A pasted command's body arrives with the copy's indent on every line, a blank first line and
-// trailing spaces: those go. Text with a line at the margin keeps its own indentation.
+// Text copied from the LLM's terminal (the paste fallback writes the clipboard) arrives with the
+// copy's indent on every line, blank lines around it and trailing spaces: those go. Text with a
+// line at the margin keeps its own indentation.
 export function normalizeOutboxText(text: string): string {
   const lines = text.replace(/^(?:[ \t]*\n)+/, '').split('\n').map(line => line.replace(/[ \t]+$/, ''));
-  const indents = lines.filter(Boolean).map(line => /^[ \t]*/.exec(line)![0].length);
-  const common = indents.length ? Math.min(...indents) : 0;
-  return lines.map(line => line.slice(common)).join('\n').replace(/\n+$/, '');
+  const common = lines.reduce((least, line) => (line ? Math.min(least, /^ */.exec(line)![0].length) : least), Infinity);
+  return (Number.isFinite(common) ? lines.map(line => line.slice(common)) : lines).join('\n').replace(/\n+$/, '');
 }
 
 function privateDirectory(dir: string): void {

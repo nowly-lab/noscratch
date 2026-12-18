@@ -216,7 +216,7 @@ export function createSessionManager({ spawn, shell, cwd, replayLimit = 256 * 10
             if (replyCredential?.dispose) disposables.push(replyCredential);
           }
           const outbox = replyCredential?.outbox;
-          const prompt = outbox ? (c.codexPrompt ?? '').replaceAll(OUTBOX_SHELL_PLACEHOLDER, outboxShellLines(outbox.dir)).replaceAll(OUTBOX_PLACEHOLDER, outbox.dir) : c.codexPrompt ?? '';
+          const prompt = outbox ? (c.codexPrompt ?? '').replaceAll(OUTBOX_SHELL_PLACEHOLDER, () => outboxShellLines(outbox.dir)).replaceAll(OUTBOX_PLACEHOLDER, () => outbox.dir) : c.codexPrompt ?? '';
           const launch: SpawnPty = replying && spawnReply ? (_file, _args, options) => spawnReply(prompt, options) : replying && c.replyLlm==="claude" ? (_file,_args,options)=>spawnClaudeProcess(prompt,options,spawn) : spawn;
           pty = launch(replying ? codex : shell, replying ? ["--no-alt-screen", "--no-daemon", "--sandbox", "danger-full-access", "--ask-for-approval", "never", "-C", directory, prompt] : [], {
             ...(replyCredential?.mcp ? {mcp:replyCredential.mcp} : {}),
