@@ -27,7 +27,7 @@ import { createKnowledgeStore, knowledgeFailure } from './knowledge.cjs';
 import { KnowledgeDraft, KnowledgeWorkspaceId } from './knowledge-contracts.cjs';
 import type { KnowledgeSaveResult } from './pending-sends.cjs';
 import type { ToolMode } from './tool-mode.cjs';
-import { createOutbox, snapshotKnowledge, type Outbox } from './outbox.cjs';
+import { createOutbox, snapshotKnowledge, type Outbox, sweepOutboxes } from './outbox.cjs';
 import { offerLlmCall, sendToolFor } from './llm-offer.cjs';
 import { KNOWLEDGE_SAVE_TOOL, KnowledgeScope } from './knowledge-contracts.cjs';
 import type { Llm, LlmReadiness, RuntimeDiagnostic, SpawnPty, SpawnReply } from './types.cjs';
@@ -205,7 +205,7 @@ export async function createRuntime({
   let saving = false, saved = true, resumeStarted = false, restoring: Promise<number> = Promise.resolve(0);
   const save = () => {
     if (!saving) return;
-    saved = store.save(savedReplies({ restorable: base.restorable(), metas: directory.list(), pending: id => pending.saved(id) }));
+    saved = store.save(savedReplies({ restorable: base.restorable(), metas: directory.list(), pending: id => pending.saved(id), toolMode }));
   };
   manager.subscribe(event => { if (event.type !== 'output' && event.type !== 'reset') save(); });
   const server = createTerminalServer({ manager, userData: profile, staticRoot, now, management, extensionBridge, replyControl, handleMcp:(req,res)=>{if(gateway)return gateway.handleHttp(req,res);res.writeHead(503);res.end();} });
@@ -226,8 +226,11 @@ export async function createRuntime({
     resumeSaved() {
       if (!gateway || stopping || resumeStarted) return restoring;
       resumeStarted = true;
-      restoring = restoreReplies({ saved: store.load(), manager, bindings: replyBindings, pending, directory, now, active: () => !stopping }).then(count => {
+      restoring = restoreReplies({ saved: store.load(), manager, bindings: replyBindings, pending, directory, now, active: () => !stopping, toolMode }).then(count => {
         if (!stopping) { saving = true; save(); }
+        // Folders of replies that did not come back (or of the other mode) hold copies and drafts.
+        try { sweepOutboxes(profile, new Set(outboxes.keys())); }
+        catch (error) { console.error('[noscratch-runtime] outbox sweep', error instanceof Error ? error.message : String(error)); }
         return count;
       });
       return restoring;

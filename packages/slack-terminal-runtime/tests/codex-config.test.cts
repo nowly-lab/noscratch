@@ -163,3 +163,31 @@ const {WebSocketServer}=require(${JSON.stringify(require.resolve('ws'))});const 
   assert.equal(calls[0]?.kind, 'app-server');
   assert.equal(calls[0]?.hasToken, false);
 });
+
+// Codex refuses a -c key it does not know. A Codex that predates a feature cannot have it on, so
+// its key is left out instead of refusing every reply; anything else it refuses still fails.
+const olderCodex = (dir: string, unknown: string[]) => {
+  const executable = path.join(dir, 'codex-old');
+  fs.writeFileSync(executable, `#!${process.execPath}\nconst args=process.argv.slice(2);const bad=args.find(x=>${JSON.stringify(unknown)}.some(k=>x.startsWith(k+'=')));if(bad){process.stderr.write('Error: unknown configuration field \`'+bad.split('=')[0]+'\` for -c/--config. Use a dedicated flag or set the key in config.toml.\\n');process.exit(1);}const isolated=args.some(x=>x.startsWith('mcp_servers.'));process.stdout.write(JSON.stringify([{name:'personal',enabled:!isolated,transport:{type:'stdio'}}].concat(args.some(x=>x.startsWith('mcp_servers.noscratch='))?[{name:'noscratch',enabled:true,transport:{type:'streamable_http',url:'http://127.0.0.1:4100/mcp',bearer_token_env_var:'NOSCRATCH_MCP_TOKEN'}}]:[])));`, { mode: 0o700 });
+  return executable;
+};
+test('a Codex that predates a feature key still starts, without that key', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-old-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const mcp = { endpoint: 'http://127.0.0.1:4100/mcp', token: 'a'.repeat(64) };
+  const hooksUnknown = olderCodex(dir, ['features.hooks']);
+  const withMcp = createCodexMcpConfig({ executable: hooksUnknown, cwd: dir, env: { PATH: '/bin' }, mcp });
+  assert.ok(!withMcp.args.includes('features.hooks=false'));
+  assert.ok(withMcp.args.includes('mcp_servers.personal={command="/usr/bin/false",enabled=false}'));
+  for (const configured of [createCodexNoMcpConfig({ executable: olderCodex(dir, ['features.apps', 'features.plugins']), cwd: dir, env: {} }), await createCodexNoMcpConfigAsync({ executable: olderCodex(dir, ['features.apps', 'features.plugins']), cwd: dir, env: {} })]) {
+    assert.ok(configured.args.includes('features.hooks=false'));
+    assert.ok(!configured.args.includes('features.apps=false'));
+    assert.ok(!configured.args.includes('features.plugins=false'));
+  }
+  // An unknown key that is not one of ours still fails closed.
+  assert.throws(() => createCodexNoMcpConfig({ executable: olderCodex(dir, ['mcp_servers.personal']), cwd: dir, env: {} }), /CODEX_MCP_ISOLATION_UNSUPPORTED/);
+});
+test('the app server must also report apps and plugins not on in no-MCP mode', () => {
+  assert.throws(() => assertCodexNoMcp({ mcp_servers: {}, features: { apps: true } }), /CODEX_MCP_ISOLATION_UNSUPPORTED/);
+  assert.throws(() => assertCodexNoMcp({ mcp_servers: {}, features: { plugins: true } }), /CODEX_MCP_ISOLATION_UNSUPPORTED/);
+});

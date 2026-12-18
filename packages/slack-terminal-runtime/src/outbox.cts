@@ -8,6 +8,7 @@
 // LLM may write only those three files (claude-process.cts); knowledge/ holds a read-only copy of
 // the reply workspace's saved knowledge (snapshotKnowledge).
 import * as fs from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import * as path from 'node:path';
 import { errorCode } from './errors.cjs';
 import type { LlmOfferResult } from './llm-offer.cjs';
@@ -59,17 +60,23 @@ function take(file: string, limit: number, settledMs = 0): string | null | 'inva
     fs.rmSync(file, { force: true, recursive: entry.isDirectory() });
     return 'invalid';
   }
-  const fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+  // Non-blocking and checked again on the open file: a pipe or a bigger file swapped in after the
+  // lstat is never read.
+  const fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
   try {
+    const opened = fs.fstatSync(fd);
+    if (!opened.isFile() || opened.size > limit) { fs.rmSync(file, { force: true }); return 'invalid'; }
     const text = fs.readFileSync(fd, 'utf8');
     fs.rmSync(file, { force: true });
     return Buffer.byteLength(text) > limit ? 'invalid' : text;
   } finally { fs.closeSync(fd); }
 }
 
+// file: the outbox file the outcome is for; attachment: the attachment a failure is about.
 function writeResult(files: OutboxFiles, file: string, outcome: LlmOfferResult): void {
-  const temp = `${files.result}.${String(process.pid)}.tmp`;
-  fs.writeFileSync(temp, JSON.stringify({ file, ...outcome, at: new Date().toISOString() }), { mode: 0o600 });
+  const temp = `${files.result}.${randomUUID()}.tmp`;
+  const attachment = !outcome.ok && outcome.file !== undefined ? { attachment: outcome.file } : {};
+  fs.writeFileSync(temp, JSON.stringify({ ...outcome, ...attachment, file, at: new Date().toISOString() }), { mode: 0o600, flag: 'wx' });
   fs.renameSync(temp, files.result);
 }
 
@@ -82,6 +89,7 @@ export function createOutbox({ profile, sessionId, onFile, debounceMs = 500 }: O
     const name = path.basename(file);
     const text = take(file, MAX_BYTES, settledMs);
     if (text === null) return;
+    fs.rmSync(files.result, { force: true });
     let attachments: string[] = [];
     if (kind === 'send') {
       const list = take(files.attachments, MAX_ATTACHMENT_LIST_BYTES);
@@ -103,7 +111,11 @@ export function createOutbox({ profile, sessionId, onFile, debounceMs = 500 }: O
   };
   const flush = (): Promise<void> => pass(0);
   // A file counts as written once nothing in the folder changed for debounceMs.
-  const watcher = fs.watch(files.dir, () => {
+  // The LLM reads result.json after writing: the outcome of its previous file goes as soon as a new
+  // one appears, so it waits for the new one instead.
+  const watcher = fs.watch(files.dir, (_event, name) => {
+    // The service removing a file it took is an event too: only a file that is there counts.
+    if ((name === 'send.md' || name === 'knowledge.md' || name === 'attachments.txt') && fs.existsSync(path.join(files.dir, name))) fs.rmSync(files.result, { force: true });
     clearTimeout(timer);
     timer = setTimeout(() => void flush(), debounceMs);
     timer.unref();
@@ -131,6 +143,9 @@ export function createOutbox({ profile, sessionId, onFile, debounceMs = 500 }: O
 // A read-only copy of the saved knowledge of one workspace, for an LLM that has no knowledge tool:
 // index.md lists every entry, <id>.md holds its text. Made again on every call.
 export function snapshotKnowledge(dir: string, store: Pick<KnowledgeStore, 'search' | 'read'>, scope: KnowledgeScope): void {
+  // Only inside the private outbox folder itself, never through a link put in its place.
+  const outbox = fs.lstatSync(path.dirname(dir));
+  if (outbox.isSymbolicLink() || !outbox.isDirectory() || outbox.uid !== process.getuid?.()) throw Error('Outbox must be a private directory.');
   fs.rmSync(dir, { recursive: true, force: true });
   fs.mkdirSync(dir, { mode: 0o700 });
   const entries = store.search({ scope, limit: 2000 });
@@ -143,4 +158,15 @@ export function snapshotKnowledge(dir: string, store: Pick<KnowledgeStore, 'sear
     lines.push(`- ${entry.title}（${entry.id}.md）: ${entry.summary}`);
   }
   fs.writeFileSync(path.join(dir, 'index.md'), lines.join('\n') + '\n', { mode: 0o600 });
+}
+
+// Removes every outbox folder of the profile that no running reply owns: one left by a crash, by a
+// reply that did not resume or by one of the other tool mode. Each holds a knowledge copy and maybe
+// an unsent draft.
+export function sweepOutboxes(profile: string, live: ReadonlySet<string>): void {
+  const root = path.join(fs.realpathSync(profile), 'outbox');
+  let names: string[];
+  try { names = fs.readdirSync(root); }
+  catch (error) { if (errorCode(error) === 'ENOENT') return; throw error; }
+  for (const name of names) if (!live.has(name)) fs.rmSync(path.join(root, name), { recursive: true, force: true });
 }

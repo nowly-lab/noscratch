@@ -1,6 +1,7 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
+import * as os from 'node:os';
 import * as path from 'node:path';
 import { makeRuntime } from './fixtures/runtime.cjs';
 import { upstream, target } from './provider-harness.cjs';
@@ -63,4 +64,18 @@ test('a reply started from a message in no-MCP mode is told to write its outbox,
   assert.ok(first.prompt.includes(`${outbox.dir}/send.md`));
   assert.ok(!first.prompt.includes(OUTBOX_PLACEHOLDER));
   assert.ok(!first.prompt.includes('__send_message'));
+});
+
+test('after resuming saved replies, outbox folders no reply owns are removed (in either mode)', { timeout: 20000 }, async t => {
+  for (const toolMode of ['files', 'mcp'] as const) {
+    // The service starts on a profile that already holds a folder left from before.
+    const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'slack-runtime-'));
+    const stray = path.join(fs.realpathSync(profile), 'outbox', '00000000-0000-0000-0000-000000000000');
+    fs.mkdirSync(stray, { recursive: true });
+    fs.writeFileSync(path.join(stray, 'send.md'), '未送信');
+    const rt = await makeRuntime({ toolMode, profile, resolveCapture: async () => ({ target }) });
+    t.after(() => rt.cleanup());
+    await rt.resumeSaved();
+    assert.equal(fs.existsSync(stray), false, toolMode);
+  }
 });

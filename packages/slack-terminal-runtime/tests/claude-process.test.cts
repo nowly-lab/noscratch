@@ -41,3 +41,15 @@ test('a no-MCP outbox outside an absolute path is refused before any child start
  const outbox={dir:'rel',send:'rel/send.md',attachments:'rel/a',knowledge:'rel/k',result:'rel/r',knowledgeDir:'rel/kd'};
  assert.throws(()=>spawnClaudeProcess('x',{...baseOptions,outbox},()=>assert.fail('spawned')));
 });
+// The outbox files are named inside --allowedTools rules: a comma, bracket or glob character would
+// change the rule, so such a folder is refused (a space is fine: checked with Claude Code 2.1.352).
+test('a no-MCP outbox whose path would change the permission rule is refused', () => {
+ for(const dir of ['/p/a,b/o','/p/a(b)/o','/p/a*/o','/p/a?/o','/p/a[b]/o','/p/a{b}/o','/p/a\\b/o']){
+  const outbox={dir,send:`${dir}/send.md`,attachments:`${dir}/attachments.txt`,knowledge:`${dir}/knowledge.md`,result:`${dir}/result.json`,knowledgeDir:`${dir}/knowledge`};
+  assert.throws(()=>spawnClaudeProcess('x',{...baseOptions,outbox},()=>assert.fail('spawned')),/OUTBOX_PATH_UNSUPPORTED|使えない文字/,dir);
+ }
+ const dir='/p/with space/o';
+ let args:string[]=[];
+ spawnClaudeProcess('x',{...baseOptions,outbox:{dir,send:`${dir}/send.md`,attachments:`${dir}/attachments.txt`,knowledge:`${dir}/knowledge.md`,result:`${dir}/result.json`,knowledgeDir:`${dir}/knowledge`}},(_f,a)=>{args=a;return{write(){},resize(){},kill(){},onData(){},onExit(){}};});
+ assert.ok(args.some(arg=>arg.includes('Edit(//p/with space/o/send.md)')));
+});

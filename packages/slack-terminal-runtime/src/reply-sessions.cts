@@ -14,6 +14,7 @@ import type { PendingSends, SavedPending } from './pending-sends.cjs';
 import type { RestorableReply, RestoreRequest } from './sessions.cjs';
 import type { BindingInput } from './sessions.cjs';
 import type { Command, ManagementEvent, ReplyMeta, Response } from './types.cjs';
+import type { ToolMode } from './tool-mode.cjs';
 
 export const SAVED_REPLIES_MAX = 24;
 const provider = z.enum(['slack', 'chatwork', 'gmail', 'x', 'teams']);
@@ -31,6 +32,8 @@ const SavedReplySchema = z.strictObject({
   roles: z.array(Role).min(1).max(20), conversationId: z.string().min(1).max(200),
   target: BoundTarget, tabId: z.number().int().positive(), principal: z.string().min(1).max(128),
   knowledge: KnowledgeSource.optional(),
+  // How the LLM was told to hand over its text (tool-mode.cts); missing in records from before it.
+  toolMode: z.enum(['mcp', 'files']).optional(),
   meta: z.strictObject({
     provider, workspaceName: z.string().max(200), conversationLabel: z.string().max(200), startedAt: z.number(),
     xMode: z.enum(['reply', 'quote', 'post']).optional(), purpose: z.literal('knowledge').optional(),
@@ -93,12 +96,12 @@ export function createReplySessionStore({ profile, onError = code => console.err
 }
 
 // The saved form of the running replies right now.
-export function savedReplies({ restorable, metas, pending }: { restorable: RestorableReply[]; metas: ReplyMeta[]; pending: (sessionId: string) => SavedPending | null }): SavedReply[] {
+export function savedReplies({ restorable, metas, pending, toolMode = 'mcp' }: { restorable: RestorableReply[]; metas: ReplyMeta[]; pending: (sessionId: string) => SavedPending | null; toolMode?: ToolMode }): SavedReply[] {
   return restorable.flatMap((reply): SavedReply[] => {
     const meta = metas.find(entry => entry.sessionId === reply.sessionId);
     if (!meta) return [];
     const { provider, workspaceName, conversationLabel, startedAt, xMode, purpose } = meta;
-    return [{ ...reply, meta: { provider, workspaceName, conversationLabel, startedAt, ...(xMode ? { xMode } : {}), ...(purpose ? { purpose } : {}) }, pending: pending(reply.sessionId) }];
+    return [{ ...reply, toolMode, meta: { provider, workspaceName, conversationLabel, startedAt, ...(xMode ? { xMode } : {}), ...(purpose ? { purpose } : {}) }, pending: pending(reply.sessionId) }];
   });
 }
 
@@ -109,14 +112,16 @@ export type RestoreManager = {
 };
 // Starts every saved reply again in its own conversation, under the same session id and
 // principal, with a fresh reply credential for the saved target. A reply that cannot start
-// (its folder or LLM conversation is gone) is left out. Returns how many came back.
-export async function restoreReplies({ saved, manager, bindings, pending, directory, now, active = () => true }: {
+// (its folder or LLM conversation is gone) is left out, and so is one started in the other tool
+// mode: its LLM was told to use tools this service does not give it. Returns how many came back.
+export async function restoreReplies({ saved, manager, bindings, pending, directory, now, active = () => true, toolMode = 'mcp' }: {
   saved: SavedReply[]; manager: RestoreManager; bindings: Pick<ReplyBindings, 'registerCapture'>;
-  pending: Pick<PendingSends, 'restore'>; directory: ReplyDirectory; now: () => number; active?: () => boolean;
+  pending: Pick<PendingSends, 'restore'>; directory: ReplyDirectory; now: () => number; active?: () => boolean; toolMode?: ToolMode;
 }): Promise<number> {
   let restored = 0;
   for (const reply of saved) {
     if (!active()) break;
+    if ((reply.toolMode ?? 'mcp') !== toolMode) continue;
     try {
       const credentialRef = bindings.registerCapture({ target: reply.target, tabId: reply.tabId, principal: reply.principal, expiresAt: now() + 60_000 });
       const response = await manager.createReplySession('restore', {

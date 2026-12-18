@@ -4,7 +4,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { z } from 'zod';
-import { createOutbox, outboxPaths, snapshotKnowledge, type OutboxBody } from '../src/outbox.cjs';
+import { createOutbox, outboxPaths, snapshotKnowledge, sweepOutboxes, type OutboxBody } from '../src/outbox.cjs';
 import { createKnowledgeStore } from '../src/knowledge.cjs';
 import type { LlmOfferResult } from '../src/llm-offer.cjs';
 
@@ -130,4 +130,61 @@ test('a file still being written is left for the next pass', async (t) => {
   assert.equal(fs.existsSync(outbox.files.send), true);
   await outbox.flush();
   assert.equal(seen.length, 1);
+});
+
+test('a new file removes the last result at once, so the LLM never reads the outcome of its previous file', async (t) => {
+  const profile = profileDir(t);
+  let release: (value: LlmOfferResult) => void = () => {};
+  let calls = 0;
+  const outbox = createOutbox({ profile, sessionId: SESSION, debounceMs: 60_000, onFile: () => (++calls === 1 ? Promise.resolve({ ok: true, status: 'AWAITING_USER_CONFIRMATION' } as const) : new Promise(resolve => { release = resolve; })) });
+  t.after(() => outbox.dispose());
+  fs.writeFileSync(outbox.files.send, '一通目');
+  await outbox.flush();
+  assert.equal(result(outbox.files.result).ok, true);
+  fs.writeFileSync(outbox.files.send, '二通目');
+  const second = outbox.flush();
+  await new Promise(resolve => setTimeout(resolve, 50));
+  assert.equal(fs.existsSync(outbox.files.result), false, 'the first outcome is gone while the second is handled');
+  release({ ok: false, code: 'ALREADY_SENDING' });
+  await second;
+  assert.equal(result(outbox.files.result).code, 'ALREADY_SENDING');
+});
+
+test('an attachment failure names the attachment separately from the file the LLM wrote', async (t) => {
+  const profile = profileDir(t);
+  const { outbox } = open(profile, { ok: false, code: 'ATTACHMENT_NOT_FOUND', file: 'docs/a.pdf' });
+  t.after(() => outbox.dispose());
+  fs.writeFileSync(outbox.files.send, '本文');
+  await outbox.flush();
+  const written = z.looseObject({ file: z.string(), attachment: z.string() }).parse(JSON.parse(fs.readFileSync(outbox.files.result, 'utf8')));
+  assert.equal(written.file, 'send.md');
+  assert.equal(written.attachment, 'docs/a.pdf');
+});
+
+test('a knowledge copy is never made through an outbox folder replaced by a link', (t) => {
+  const profile = profileDir(t);
+  const { outbox } = open(profile);
+  t.after(() => outbox.dispose());
+  const elsewhere = fs.mkdtempSync(path.join(os.tmpdir(), 'noscratch-elsewhere-'));
+  t.after(() => fs.rmSync(elsewhere, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(elsewhere, 'knowledge'));
+  fs.writeFileSync(path.join(elsewhere, 'knowledge', 'keep.md'), 'keep');
+  fs.rmSync(outbox.files.dir, { recursive: true });
+  fs.symlinkSync(elsewhere, outbox.files.dir);
+  const store = createKnowledgeStore({ profile });
+  assert.throws(() => snapshotKnowledge(outbox.files.knowledgeDir, store, { provider: 'slack', workspaceId: 'T1' }));
+  assert.equal(fs.readFileSync(path.join(elsewhere, 'knowledge', 'keep.md'), 'utf8'), 'keep');
+});
+
+test('outbox folders no running reply owns are removed', (t) => {
+  const profile = profileDir(t);
+  const { outbox } = open(profile);
+  t.after(() => outbox.dispose());
+  const stray = path.join(path.dirname(outbox.files.dir), '00000000-0000-0000-0000-000000000000');
+  fs.mkdirSync(path.join(stray, 'knowledge'), { recursive: true });
+  fs.writeFileSync(path.join(stray, 'send.md'), '未送信');
+  sweepOutboxes(profile, new Set([SESSION]));
+  assert.equal(fs.existsSync(stray), false);
+  assert.equal(fs.existsSync(outbox.files.dir), true);
+  sweepOutboxes(profileDir(t), new Set());
 });

@@ -220,7 +220,7 @@ async function startService(sourceHash: string): Promise<void> {
   // not be offline, and one started from other sources runs other code: stop it, then run our own.
   if (running) {
     const ours = record !== null && pid !== null && record.pid === pid;
-    log(!ours ? `stopping a service for ${profile} that this loop did not start (it may not be offline)` : checkDirectory ? 'stopping the service an earlier loop left running (the offline check starts its own; its replies end)' : 'the service sources or the MCP mode (--no-mcp) changed since the running service started: restarting it (its replies end)');
+    log(!ours ? `stopping a service for ${profile} that this loop did not start (it may not be offline)` : checkDirectory ? 'stopping the service an earlier loop left running (the offline check starts its own; its replies end)' : 'the service sources or the MCP mode (--no-mcp) changed since the running service started: restarting it (replies resume only when the MCP mode is unchanged)');
     if ((await serviceCliRun('stop')) !== 0) throw new Error('could not stop the running service for the checkout profile');
   }
   stillRunning();

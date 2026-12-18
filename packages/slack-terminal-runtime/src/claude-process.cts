@@ -19,6 +19,8 @@ const isolation=['--setting-sources','','--settings',JSON.stringify({disableAllH
 function spawnWithoutMcp(prompt: string, options: PtyOptions, outbox: NonNullable<PtyOptions['outbox']>, spawnPty: SpawnPty): ClaudeProcess {
  const files=[outbox.send,outbox.attachments,outbox.knowledge];
  if(![outbox.dir,...files].every(file=>path.isAbsolute(file)&&path.normalize(file)===file)||files.some(file=>path.dirname(file)!==outbox.dir))throw Error('Claudeの返信接続を確認できません。');
+ // The paths go inside --allowedTools rules, where these characters change the rule.
+ if(/[,()*?[\]{}\\\n\r]/.test(outbox.dir))throw Object.assign(Error('Noscratchのプロファイルのパスに使えない文字（, ( ) * ? [ ] { } \\）があるため、MCPなしモードの返信を始められません。'),{code:'OUTBOX_PATH_UNSUPPORTED'});
  const conversation=options.conversation??{id:randomUUID(),resume:false};
  let exited=false,failed=false,finish: () => void = () => {};const closed=new Promise<void>(resolve=>finish=resolve);
  const args=[...(conversation.resume?['--resume',conversation.id]:['--session-id',conversation.id]),'--strict-mcp-config',...isolation,'--permission-mode','dontAsk','--add-dir',outbox.dir,'--tools','Read,Glob,Grep,Write','--allowedTools',['Read','Glob','Grep',...files.map(file=>`Edit(/${file})`)].join(','),...(conversation.resume?[]:['--',prompt])];
