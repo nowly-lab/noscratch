@@ -3829,7 +3829,7 @@
         "同じ元ページの同じ本文は 1 件だけ（二度目は既存を返す）",
         "2000 件またはインデックス 1 MiB を超える保存は断り、既存を消さない",
         "ファイルはプロファイル内に 0600、フォルダーは 0700 で置く",
-        "保存は profile の knowledge/.lock の排他の中で、読込から置換まで行う（同時保存で先の項目を失わず、同じ内容は 1 件）",
+        "保存は作業フォルダーの knowledge/.lock の排他の中で、読込から置換まで行う（同時保存で先の項目を失わず、同じ内容は 1 件）。作業フォルダー自体の権限は変えず、knowledge/ だけを本人専用（0700）にする",
         "インデックスの置換に失敗しても既存のインデックスは変わらず、書いた詳細ファイルは消す",
         "ロックの持ち主や回収の印を持つプロセスが終了していれば自動で取り戻す。持ち主の記録がない場合は印を持つ側だけが引き継ぐ。印や記録が読めない・版が違う・pid が生きて見えるなど判別できない状態は BUSY のまま（手で消す）"
       ],
@@ -3844,7 +3844,8 @@
           "symbol": "KNOWLEDGE_ENTRY_LIMIT",
           "role": "rule"
         }
-      ]
+      ],
+      "changed": true
     },
     {
       "id": "kn-saved-event",
@@ -3955,8 +3956,7 @@
       "id": "nomcp-actor",
       "type": "actor",
       "domain": "setup",
-      "text": "会社の決まりで MCP と hooks を使えない利用者",
-      "changed": true
+      "text": "会社の決まりで MCP と hooks を使えない利用者"
     },
     {
       "id": "nomcp-command",
@@ -3969,8 +3969,7 @@
           "symbol": "devToolMode",
           "role": "entry"
         }
-      ],
-      "changed": true
+      ]
     },
     {
       "id": "nomcp-event",
@@ -3984,8 +3983,7 @@
           "symbol": "serviceSourceHash",
           "role": "rule"
         }
-      ],
-      "changed": true
+      ]
     },
     {
       "id": "nomcp-policy",
@@ -3999,7 +3997,6 @@
           "role": "rule"
         }
       ],
-      "changed": true,
       "execution": "sync"
     },
     {
@@ -4019,8 +4016,7 @@
           "symbol": "createCodexNoMcpConfig",
           "role": "entry"
         }
-      ],
-      "changed": true
+      ]
     },
     {
       "id": "nomcp-launch-event",
@@ -4034,8 +4030,7 @@
           "symbol": "spawnClaudeProcess",
           "role": "entry"
         }
-      ],
-      "changed": true
+      ]
     },
     {
       "id": "outbox-aggregate",
@@ -4056,8 +4051,7 @@
           "symbol": "createOutbox",
           "role": "rule"
         }
-      ],
-      "changed": true
+      ]
     },
     {
       "id": "outbox-command",
@@ -4070,8 +4064,7 @@
           "symbol": "createOutbox",
           "role": "entry"
         }
-      ],
-      "changed": true
+      ]
     },
     {
       "id": "outbox-event",
@@ -4085,8 +4078,7 @@
           "symbol": "offerLlmCall",
           "role": "rule"
         }
-      ],
-      "changed": true
+      ]
     },
     {
       "id": "kn-outbox-command",
@@ -4099,8 +4091,7 @@
           "symbol": "createOutbox",
           "role": "entry"
         }
-      ],
-      "changed": true
+      ]
     },
     {
       "id": "kn-outbox-read-command",
@@ -4113,8 +4104,7 @@
           "symbol": "snapshotKnowledge",
           "role": "rule"
         }
-      ],
-      "changed": true
+      ]
     },
     {
       "id": "nomcp-read-hotspot",
@@ -4124,8 +4114,7 @@
       "attach": {
         "to": "nomcp-launch-command",
         "pos": "below"
-      },
-      "changed": true
+      }
     },
     {
       "id": "nomcp-codex-hotspot",
@@ -4135,8 +4124,7 @@
       "attach": {
         "to": "nomcp-launch-event",
         "pos": "below"
-      },
-      "changed": true
+      }
     },
     {
       "id": "nomcp-installed-hotspot",
@@ -4146,8 +4134,7 @@
       "attach": {
         "to": "nomcp-command",
         "pos": "below"
-      },
-      "changed": true
+      }
     }
   ],
   "edges": [
