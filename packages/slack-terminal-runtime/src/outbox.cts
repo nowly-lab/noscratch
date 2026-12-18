@@ -43,23 +43,32 @@ export function outboxPaths(profile: string, sessionId: string): OutboxFiles {
   return { dir, send: path.join(dir, 'send.md'), attachments: path.join(dir, 'attachments.txt'), knowledge: path.join(dir, 'knowledge.md'), result: path.join(dir, 'result.json'), knowledgeDir: path.join(dir, 'knowledge') };
 }
 
-const shellQuote = (text: string) => `'${text.replaceAll("'", `'\\''`)}'`;
-// Terminal columns a character takes: wide (CJK, emoji) counts 2, so a piece never wraps.
-const columns = (char: string) => (char.codePointAt(0)! < 0x1100 ? 1 : 2);
+// A shell word for text: ASCII in single quotes, anything else as $'\ooo' bytes (bash 3.2's line
+// editor misreads non-ASCII input without a UTF-8 locale, so the pasted lines stay ASCII).
+const shellWord = (text: string) => text.replace(/[\x20-\x7e]+|[^\x20-\x7e]+/g, run => /^[\x20-\x7e]/.test(run)
+  ? `'${run.replaceAll("'", `'\\''`)}'`
+  : `$'${[...Buffer.from(run, 'utf8')].map(byte => `\\${byte.toString(8).padStart(3, '0')}`).join('')}'`);
+const shellWidth = (char: string) => (/[\x20-\x7e]/.test(char) ? 1 : Buffer.byteLength(char, 'utf8') * 4);
 
-// zsh and bash lines that set $noscratch_dir to dir. Each piece of the path takes at most 36 columns,
-// split between whole characters, so no line wraps when copied from the LLM's 100-column terminal;
-// an indent the copy adds is harmless before an assignment.
+// zsh and bash lines that set $noscratch_dir to dir, in ASCII. Each piece of the path takes at most
+// 36 columns as written, split between whole characters, so no line wraps when copied from the
+// LLM's 100-column terminal; an indent the copy adds is harmless before an assignment.
 export function outboxShellLines(dir: string): string {
   const pieces: string[] = [];
   let piece = '', width = 0;
   for (const char of dir) {
-    if (width + columns(char) > 36) { pieces.push(piece); piece = ''; width = 0; }
+    if (width + shellWidth(char) > 36) { pieces.push(piece); piece = ''; width = 0; }
     piece += char;
-    width += columns(char);
+    width += shellWidth(char);
   }
   pieces.push(piece);
-  return pieces.map((part, i) => `noscratch_dir${i ? '+' : ''}=${shellQuote(part)}`).join('\n');
+  return pieces.map((part, i) => `noscratch_dir${i ? '+' : ''}=${shellWord(part)}`).join('\n');
+}
+
+// The prompt with both placeholders replaced for this outbox. Function replacements: a path's
+// shell lines hold $' (non-ASCII bytes), which a replacement string would read as a pattern.
+export function fillOutboxPrompt(prompt: string, dir: string): string {
+  return prompt.replaceAll(OUTBOX_SHELL_PLACEHOLDER, () => outboxShellLines(dir)).replaceAll(OUTBOX_PLACEHOLDER, () => dir);
 }
 
 // Text copied from the LLM's terminal (the paste fallback writes the clipboard) arrives with the

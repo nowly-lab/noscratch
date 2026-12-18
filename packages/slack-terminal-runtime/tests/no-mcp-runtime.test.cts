@@ -64,7 +64,8 @@ test('a reply started from a message in no-MCP mode is told to write its outbox,
   assert.ok(first.prompt.includes(`${outbox.dir}/send.md`));
   assert.ok(!first.prompt.includes(OUTBOX_PLACEHOLDER));
   // The paste-ready command for when the file cannot be written names the same folder.
-  assert.ok(first.prompt.includes(`${outboxShellLines(outbox.dir)}\necho 本文をコピーしたらEnter; read -r _; pbpaste >| "$noscratch_dir/send.md"`));
+  assert.ok(first.prompt.includes(`${outboxShellLines(outbox.dir)}\nnoscratch_put() {`));
+  assert.ok(first.prompt.includes('\nnoscratch_put send.md\n```'));
   assert.ok(!first.prompt.includes(OUTBOX_SHELL_PLACEHOLDER));
   assert.ok(!first.prompt.includes('__send_message'));
 });
