@@ -4,7 +4,8 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { z } from 'zod';
-import { createOutbox, outboxPaths, snapshotKnowledge, sweepOutboxes, type OutboxBody } from '../src/outbox.cjs';
+import { execFileSync } from 'node:child_process';
+import { createOutbox, outboxPaths, outboxShellLines, snapshotKnowledge, sweepOutboxes, type OutboxBody } from '../src/outbox.cjs';
 import { createKnowledgeStore } from '../src/knowledge.cjs';
 import type { LlmOfferResult } from '../src/llm-offer.cjs';
 
@@ -197,4 +198,35 @@ test('the sweep never follows an outbox folder replaced by a link', (t) => {
   fs.symlinkSync(elsewhere, path.join(profile, 'outbox'));
   assert.throws(() => sweepOutboxes(profile, new Set()));
   assert.equal(fs.readFileSync(path.join(elsewhere, 'keep.md'), 'utf8'), 'keep');
+});
+
+// No-MCP fallback: the paste command's first lines set $noscratch_dir (the whole command is tested
+// with the prompts in prompts.test.cts). Copying from the LLM's terminal indents every line.
+const SHELLS = ['/bin/zsh', '/bin/bash'];
+const indent = (text: string) => text.split('\n').map(line => `  ${line}`).join('\n');
+test('the shell lines set $noscratch_dir to the outbox in zsh and bash, in lines that never wrap', (t) => {
+  const base = profileDir(t);
+  for (const dir of [path.join(base, 'Application Support', "it's", 'outbox', SESSION), path.join(base, '書類フォルダーの名前がとても長い場合のテスト', '😀', SESSION)]) {
+    const lines = outboxShellLines(dir);
+    assert.ok(lines.split('\n').every((line: string) => line.length <= 60 && /^[\x20-\x7e]*$/.test(line)), lines);
+    for (const shell of SHELLS) assert.equal(execFileSync(shell, ['-c', `${indent(lines)}\nprintf %s "$noscratch_dir"`], { encoding: 'utf8' }), dir, shell);
+  }
+});
+
+test('a huge file is normalized without overflowing the stack', async (t) => {
+  const profile = profileDir(t);
+  const { outbox, seen } = open(profile);
+  t.after(() => outbox.dispose());
+  fs.writeFileSync(outbox.files.send, '  a\n'.repeat(200_000));
+  await outbox.flush();
+  assert.equal(seen[0]?.text, 'a\n'.repeat(200_000).trimEnd());
+});
+
+test('text the LLM wrote itself keeps its own indentation', async (t) => {
+  const profile = profileDir(t);
+  const { outbox, seen } = open(profile);
+  t.after(() => outbox.dispose());
+  fs.writeFileSync(outbox.files.send, '一覧\n  - 項目\n');
+  await outbox.flush();
+  assert.equal(seen[0]?.text, '一覧\n  - 項目');
 });

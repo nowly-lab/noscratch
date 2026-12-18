@@ -5,7 +5,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { makeRuntime } from './fixtures/runtime.cjs';
 import { upstream, target } from './provider-harness.cjs';
-import { OUTBOX_PLACEHOLDER } from '../src/outbox.cjs';
+import { OUTBOX_PLACEHOLDER, OUTBOX_SHELL_PLACEHOLDER, outboxShellLines } from '../src/outbox.cjs';
 import type { ProviderSupervisor } from '../src/runtime.cjs';
 import type { PtyOptions } from '../src/types.cjs';
 
@@ -63,6 +63,10 @@ test('a reply started from a message in no-MCP mode is told to write its outbox,
   const outbox = defined(first.options.outbox, 'outbox');
   assert.ok(first.prompt.includes(`${outbox.dir}/send.md`));
   assert.ok(!first.prompt.includes(OUTBOX_PLACEHOLDER));
+  // The paste-ready command for when the file cannot be written names the same folder.
+  assert.ok(first.prompt.includes(`${outboxShellLines(outbox.dir)}\nnoscratch_put() {`));
+  assert.ok(first.prompt.includes('\nnoscratch_put send.md\n```'));
+  assert.ok(!first.prompt.includes(OUTBOX_SHELL_PLACEHOLDER));
   assert.ok(!first.prompt.includes('__send_message'));
 });
 

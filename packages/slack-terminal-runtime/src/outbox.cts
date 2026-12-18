@@ -28,6 +28,9 @@ export type OutboxOptions = {
 // The prompt is written before the session (and so its outbox) has an id: it names the outbox with
 // this placeholder, which the session replaces with the real folder before starting the LLM.
 export const OUTBOX_PLACEHOLDER = '{{NOSCRATCH_OUTBOX}}';
+// When the LLM cannot write the file, it shows a command the person pastes into their own terminal.
+// This placeholder becomes the lines that set $noscratch_dir to the outbox (outboxShellLines).
+export const OUTBOX_SHELL_PLACEHOLDER = '{{NOSCRATCH_OUTBOX_SHELL}}';
 const MAX_BYTES = 1024 * 1024;
 const MAX_ATTACHMENT_LIST_BYTES = 64 * 1024;
 const SESSION_ID = /^[A-Za-z0-9-]{1,64}$/;
@@ -38,6 +41,43 @@ export function outboxPaths(profile: string, sessionId: string): OutboxFiles {
   if (!SESSION_ID.test(sessionId)) throw Error('Invalid outbox session');
   const dir = path.join(fs.realpathSync(profile), 'outbox', sessionId);
   return { dir, send: path.join(dir, 'send.md'), attachments: path.join(dir, 'attachments.txt'), knowledge: path.join(dir, 'knowledge.md'), result: path.join(dir, 'result.json'), knowledgeDir: path.join(dir, 'knowledge') };
+}
+
+// A shell word for text: ASCII in single quotes, anything else as $'\ooo' bytes (bash 3.2's line
+// editor misreads non-ASCII input without a UTF-8 locale, so the pasted lines stay ASCII).
+const shellWord = (text: string) => text.replace(/[\x20-\x7e]+|[^\x20-\x7e]+/g, run => /^[\x20-\x7e]/.test(run)
+  ? `'${run.replaceAll("'", `'\\''`)}'`
+  : `$'${[...Buffer.from(run, 'utf8')].map(byte => `\\${byte.toString(8).padStart(3, '0')}`).join('')}'`);
+const shellWidth = (char: string) => (/[\x20-\x7e]/.test(char) ? 1 : Buffer.byteLength(char, 'utf8') * 4);
+
+// zsh and bash lines that set $noscratch_dir to dir, in ASCII. Each piece of the path takes at most
+// 36 columns as written, split between whole characters, so no line wraps when copied from the
+// LLM's 100-column terminal; an indent the copy adds is harmless before an assignment.
+export function outboxShellLines(dir: string): string {
+  const pieces: string[] = [];
+  let piece = '', width = 0;
+  for (const char of dir) {
+    if (width + shellWidth(char) > 36) { pieces.push(piece); piece = ''; width = 0; }
+    piece += char;
+    width += shellWidth(char);
+  }
+  pieces.push(piece);
+  return pieces.map((part, i) => `noscratch_dir${i ? '+' : ''}=${shellWord(part)}`).join('\n');
+}
+
+// The prompt with both placeholders replaced for this outbox. Function replacements: a path's
+// shell lines hold $' (non-ASCII bytes), which a replacement string would read as a pattern.
+export function fillOutboxPrompt(prompt: string, dir: string): string {
+  return prompt.replaceAll(OUTBOX_SHELL_PLACEHOLDER, () => outboxShellLines(dir)).replaceAll(OUTBOX_PLACEHOLDER, () => dir);
+}
+
+// Text copied from the LLM's terminal (the paste fallback writes the clipboard) arrives with the
+// copy's indent on every line, blank lines around it and trailing spaces: those go. Text with a
+// line at the margin keeps its own indentation.
+export function normalizeOutboxText(text: string): string {
+  const lines = text.replace(/^(?:[ \t]*\n)+/, '').split('\n').map(line => line.replace(/[ \t]+$/, ''));
+  const common = lines.reduce((least, line) => (line ? Math.min(least, /^ */.exec(line)![0].length) : least), Infinity);
+  return (Number.isFinite(common) ? lines.map(line => line.slice(common)) : lines).join('\n').replace(/\n+$/, '');
 }
 
 function privateDirectory(dir: string): void {
@@ -97,8 +137,8 @@ export function createOutbox({ profile, sessionId, onFile, debounceMs = 500 }: O
       attachments = (list ?? '').split('\n').map(line => line.trim()).filter(Boolean);
     }
     if (text === 'invalid') return writeResult(files, name, { ok: false, code: 'INVALID_REQUEST' });
-    // The trailing newline an editor or Write adds is not part of the message.
-    const outcome = await onFile({ kind, text: text.replace(/\n+$/, ''), attachments });
+    // The trailing newline an editor or Write adds, and a pasted command's indent, are not part of the message.
+    const outcome = await onFile({ kind, text: normalizeOutboxText(text), attachments });
     if (!disposed) writeResult(files, name, outcome);
   };
   const pass = (settledMs: number): Promise<void> => {

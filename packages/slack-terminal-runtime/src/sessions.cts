@@ -10,7 +10,7 @@ import { createActivity, recordActivity as updateActivity, idleState, type Activ
 import { BoundTarget } from './reply-contracts.cjs';
 import { equalTarget } from './reply-bindings.cjs';
 import { spawnClaudeProcess } from './claude-process.cjs';
-import { OUTBOX_PLACEHOLDER, type OutboxFiles } from './outbox.cjs';
+import { fillOutboxPrompt, type OutboxFiles } from './outbox.cjs';
 import { errorCode, errorMessage } from './errors.cjs';
 import type { KnowledgeSource } from './knowledge-contracts.cjs';
 import type {
@@ -216,7 +216,7 @@ export function createSessionManager({ spawn, shell, cwd, replayLimit = 256 * 10
             if (replyCredential?.dispose) disposables.push(replyCredential);
           }
           const outbox = replyCredential?.outbox;
-          const prompt = outbox ? (c.codexPrompt ?? '').replaceAll(OUTBOX_PLACEHOLDER, outbox.dir) : c.codexPrompt ?? '';
+          const prompt = outbox ? fillOutboxPrompt(c.codexPrompt ?? '', outbox.dir) : c.codexPrompt ?? '';
           const launch: SpawnPty = replying && spawnReply ? (_file, _args, options) => spawnReply(prompt, options) : replying && c.replyLlm==="claude" ? (_file,_args,options)=>spawnClaudeProcess(prompt,options,spawn) : spawn;
           pty = launch(replying ? codex : shell, replying ? ["--no-alt-screen", "--no-daemon", "--sandbox", "danger-full-access", "--ask-for-approval", "never", "-C", directory, prompt] : [], {
             ...(replyCredential?.mcp ? {mcp:replyCredential.mcp} : {}),

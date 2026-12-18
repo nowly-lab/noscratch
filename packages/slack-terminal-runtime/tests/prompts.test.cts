@@ -4,7 +4,9 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { z } from 'zod';
 import { replyPrompt, knowledgePrompt } from '../src/replies.cjs';
-import { OUTBOX_PLACEHOLDER } from '../src/outbox.cjs';
+import { execFileSync } from 'node:child_process';
+import * as os from 'node:os';
+import { OUTBOX_PLACEHOLDER, OUTBOX_SHELL_PLACEHOLDER, createOutbox, fillOutboxPrompt, outboxShellLines, type OutboxBody } from '../src/outbox.cjs';
 import { contexts, roles } from './fixtures/prompt-contexts.cjs';
 
 const saved = z.record(z.string(), z.string()).parse(JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures/prompts-mcp.json'), 'utf8')));
@@ -46,4 +48,92 @@ test('the no-MCP knowledge prompt writes knowledge.md and has no tool', () => {
   assert.ok(!prompt.includes('AWAITING_USER_CONFIRMATION'));
   assert.ok(replyPrompt(contexts.slack, roles, 'files').includes('AWAITING_USER_CONFIRMATION'));
   assert.ok(replyPrompt(contexts.x, roles, 'files').includes('AWAITING_USER_CONFIRMATION'));
+});
+
+// The command each files-mode prompt shows holds nothing the LLM writes. Copied with the indent a
+// terminal copy adds, it waits until the clipboard changes and Enter is pressed, then writes the
+// clipboard. A stand-in pbpaste (never the real clipboard) answers OLD for its first `old` calls,
+// then the copied text, and garbles it unless asked for UTF-8.
+const commandFor = (prompt: string, file: string) => {
+  const block = [...prompt.matchAll(/```\n([\s\S]*?)\n```/g)].map(match => match[1]!).find(text => text.endsWith(`\nnoscratch_put ${file}`));
+  assert.ok(block, file);
+  return block;
+};
+const columns = (line: string) => [...line].reduce((sum, char) => sum + (char.codePointAt(0)! < 0x1100 ? 1 : 2), 0);
+const indent = (text: string) => text.split('\n').map(line => `  ${line}`).join('\n');
+type Run = { shell: string; block: string; clipboard: string; old?: number; input?: string; before?: string };
+const withOutbox = (t: { after(fn: () => void): void }) => {
+  // A Japanese folder with a space: its shell lines hold $'\ooo' bytes.
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'noscratch-prompt-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const profile = path.join(root, '書類 フォルダー');
+  fs.mkdirSync(profile);
+  const seen: OutboxBody[] = [];
+  const outbox = createOutbox({ profile, sessionId: 'a1', debounceMs: 10_000, async onFile(b) { seen.push(b); return { ok: true, status: 'AWAITING_USER_CONFIRMATION' }; } });
+  t.after(() => outbox.dispose());
+  const run = ({ shell, block, clipboard, old = 1, input = '\n', before = '' }: Run) => {
+    const bin = fs.mkdtempSync(path.join(profile, 'bin-'));
+    fs.writeFileSync(path.join(bin, 'clipboard'), clipboard);
+    fs.writeFileSync(path.join(bin, 'pbpaste'), `#!/bin/sh
+[ "$LC_ALL" = en_US.UTF-8 ] || { printf 'WRONG-LOCALE'; exit 0; }
+n=$(cat '${bin}/n' 2>/dev/null || echo 0); n=$((n+1)); echo $n > '${bin}/n'
+if [ $n -le ${old} ]; then printf OLD; else cat '${bin}/clipboard'; fi
+`, { mode: 0o755 });
+    const script = before + indent(fillOutboxPrompt(block, outbox.files.dir));
+    return execFileSync(shell, ['-c', script], { cwd: profile, input, timeout: 10_000, encoding: 'utf8', env: { ...process.env, LC_ALL: '', LANG: '', PATH: `${bin}:${process.env.PATH}` } });
+  };
+  return { profile, outbox, seen, run };
+};
+const cases = [
+  [replyPrompt(contexts.slack, roles, 'files'), 'send.md', 'send'],
+  [replyPrompt(contexts.x, roles, 'files'), 'send.md', 'send'],
+  [replyPrompt(contexts.gmail, roles, 'files'), 'send.md', 'send'],
+  [knowledgePrompt(contexts.slack, '残したい内容', 'files'), 'knowledge.md', 'knowledge'],
+] as const;
+
+test('every files-mode prompt shows a fixed paste-ready command that writes the copied text, never running it', async (t) => {
+  const body = "It's 「確認」 $PATH `x` \\ !!\n'; touch PWNED; '";
+  for (const [prompt, file, kind] of cases) {
+    const block = commandFor(prompt, file);
+    assert.ok(block.startsWith(`${OUTBOX_SHELL_PLACEHOLDER}\n`), block);
+    assert.ok(!block.includes('<本文>'));
+    assert.ok(block.split('\n').every(line => columns(line) <= 70), 'no line wraps in the 100-column terminal');
+    assert.match(block.replace(OUTBOX_SHELL_PLACEHOLDER, outboxShellLines('/Users/田中/書類/outbox/a1')), /^[\x00-\x7f]*$/, 'ASCII only, even for a Japanese path');
+    for (const shell of ['/bin/zsh', '/bin/bash']) {
+      const { profile, outbox, seen, run } = withOutbox(t);
+      run({ shell, block, clipboard: indent(body) + '\n\n' });
+      await outbox.flush();
+      assert.deepEqual(seen, [{ kind, text: body, attachments: [] }], `${file} ${shell}`);
+      assert.equal(fs.existsSync(path.join(profile, 'PWNED')), false);
+    }
+  }
+});
+
+test('Enter before copying waits for the copy; input that ends writes nothing', async (t) => {
+  const block = commandFor(replyPrompt(contexts.slack, roles, 'files'), 'send.md');
+  for (const shell of ['/bin/zsh', '/bin/bash']) {
+    const waited = withOutbox(t);
+    const said = waited.run({ shell, block, clipboard: '返信', old: 3, input: '\n\n\n' });
+    assert.match(said, /Not copied yet/);
+    await waited.outbox.flush();
+    assert.deepEqual(waited.seen.map(body => body.text), ['返信'], shell);
+    const ended = withOutbox(t);
+    // The wait ends with the input (a non-zero status, as for Ctrl-D) instead of looping forever.
+    assert.throws(() => ended.run({ shell, block, clipboard: '返信', old: 99, input: '\n' }), { status: 1 });
+    await ended.outbox.flush();
+    assert.deepEqual(ended.seen, [], shell);
+  }
+});
+
+test('the Slack prompt adds an attachments command first, and both work over existing files (noclobber)', async (t) => {
+  const slack = replyPrompt(contexts.slack, roles, 'files');
+  const attachments = commandFor(slack, 'attachments.txt');
+  assert.ok(slack.indexOf(attachments) < slack.lastIndexOf(commandFor(slack, 'send.md')));
+  assert.ok(!replyPrompt(contexts.gmail, roles, 'files').includes('attachments.txt'));
+  const { outbox, seen, run } = withOutbox(t);
+  fs.writeFileSync(outbox.files.attachments, 'old.pdf');
+  run({ shell: '/bin/zsh', block: attachments, clipboard: '  report.pdf\n  資料/a.txt\n', before: 'setopt noclobber\n' });
+  run({ shell: '/bin/zsh', block: commandFor(slack, 'send.md'), clipboard: '返信', before: 'setopt noclobber\n' });
+  await outbox.flush();
+  assert.deepEqual(seen, [{ kind: 'send', text: '返信', attachments: ['report.pdf', '資料/a.txt'] }]);
 });
