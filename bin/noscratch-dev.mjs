@@ -13,7 +13,7 @@ const SSH_REPO = 'git@github.com:nowly-lab/noscratch.git';
 const MINIMUM_NODE = [24, 20];
 // One checkout per Mac by default, wherever npx is run from: ~/.noscratch.
 const DEFAULT_DIR = path.join(os.homedir(), '.noscratch');
-const USAGE = 'usage: npx -y github:nowly-lab/noscratch [--dir <path> (default ~/.noscratch)] [--ref <branch>] [--repo <git url or path>] [-- <pnpm dev args>]';
+const USAGE = 'usage: npx -y github:nowly-lab/noscratch [--dir <path> (default ~/.noscratch)] [--ref <branch>] [--repo <git url or path>] [-- <pnpm dev args>, e.g. --no-mcp: reply LLMs get no MCP server and no hooks]';
 
 const say = (message) => void process.stdout.write(`[noscratch] ${message}\n`);
 const warn = (message) => void process.stderr.write(`[noscratch] ${message}\n`);

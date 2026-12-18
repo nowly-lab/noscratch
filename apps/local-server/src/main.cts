@@ -15,6 +15,7 @@ import {
   publishServiceDescriptor,
 } from "@slack-terminal/runtime/service-owner";
 import { managementCredential } from "@slack-terminal/runtime/settings";
+import { toolModeFromEnv } from "@slack-terminal/runtime/tool-mode";
 import {
   privateProfile,
   readDescriptor,
@@ -115,6 +116,8 @@ async function serve(options: ServeOptions): Promise<Service> {
       spawnPty,
       spawnReply,
       management: { token, status: () => descriptor, stop },
+      // `npx ... -- --no-mcp` (development mode): reply LLMs get no MCP server (tool-mode.cts).
+      toolMode: options.toolMode ?? toolModeFromEnv(process.env),
     });
     runtime = started;
     let timer: NodeJS.Timeout | undefined;

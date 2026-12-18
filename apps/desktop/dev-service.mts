@@ -18,8 +18,19 @@ export function prepareDevServiceStart(profile: string): void {
 // bridge (browser-provider.cts) and reports the checkout's product version (installed-versions.cts),
 // which the extension built from the same checkout checks. appMain is the loop's Electron main.cjs:
 // the reply readiness check counts that Electron as the open Mac app (local-server app-presence.cts).
-export function devServiceEnv(env: NodeJS.ProcessEnv, version: string, appMain: string): NodeJS.ProcessEnv {
-  return { ...env, NOSCRATCH_DEV_BROWSER_BRIDGE: '1', NOSCRATCH_DEV_RUNTIME_VERSION: version, NOSCRATCH_DEV_APP_MAIN: appMain };
+// toolMode 'files' (`pnpm dev -- --no-mcp`) starts the reply and knowledge LLMs without MCP
+// (packages/slack-terminal-runtime/src/tool-mode.cts); 'mcp' never inherits the switch from the shell.
+export function devServiceEnv(env: NodeJS.ProcessEnv, version: string, appMain: string, toolMode: DevToolMode): NodeJS.ProcessEnv {
+  const result: NodeJS.ProcessEnv = { ...env, NOSCRATCH_DEV_BROWSER_BRIDGE: '1', NOSCRATCH_DEV_RUNTIME_VERSION: version, NOSCRATCH_DEV_APP_MAIN: appMain };
+  if (toolMode === 'files') result.NOSCRATCH_NO_MCP = '1';
+  else delete result.NOSCRATCH_NO_MCP;
+  return result;
+}
+
+export type DevToolMode = 'mcp' | 'files';
+// For a company account where Claude Code's hooks and MCP are not allowed: `npx -y github:nowly-lab/noscratch -- --no-mcp`.
+export function devToolMode(argv: readonly string[]): DevToolMode {
+  return argv.includes('--no-mcp') ? 'files' : 'mcp';
 }
 
 // Quitting the app stops the service too. Without it neither the app nor the extension can connect
@@ -62,7 +73,7 @@ export function serviceSourceHash(root: string): string {
 }
 
 // The service this loop started, so the next loop can reuse it (dev-terminal.mts startService).
-const DevServiceRecord = z.strictObject({ pid: z.number().int().positive(), sourceHash: z.string().min(1) });
+const DevServiceRecord = z.strictObject({ pid: z.number().int().positive(), sourceHash: z.string().min(1), toolMode: z.enum(['mcp', 'files']) });
 export type DevServiceRecord = z.infer<typeof DevServiceRecord>;
 const recordFile = (profile: string): string => path.join(profile, 'dev-service.json');
 export function readDevServiceRecord(profile: string): DevServiceRecord | null {
@@ -84,8 +95,8 @@ export function removeDevServiceRecord(profile: string): void {
 
 // A running service is reused only when it is the one this loop's record names (same pid as the
 // service's descriptor) and it was started from the current sources: then its replies carry on.
-export function reusableService({ running, record, descriptorPid, sourceHash }: { running: boolean; record: DevServiceRecord | null; descriptorPid: number | null; sourceHash: string }): boolean {
-  return running && record !== null && descriptorPid !== null && record.pid === descriptorPid && record.sourceHash === sourceHash;
+export function reusableService({ running, record, descriptorPid, sourceHash, toolMode }: { running: boolean; record: DevServiceRecord | null; descriptorPid: number | null; sourceHash: string; toolMode: DevToolMode }): boolean {
+  return running && record !== null && descriptorPid !== null && record.pid === descriptorPid && record.sourceHash === sourceHash && record.toolMode === toolMode;
 }
 
 // Stopping the loop leaves the service (and its reply LLMs) running while it holds any reply, the

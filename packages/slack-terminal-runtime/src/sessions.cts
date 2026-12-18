@@ -10,6 +10,7 @@ import { createActivity, recordActivity as updateActivity, idleState, type Activ
 import { BoundTarget } from './reply-contracts.cjs';
 import { equalTarget } from './reply-bindings.cjs';
 import { spawnClaudeProcess } from './claude-process.cjs';
+import { OUTBOX_PLACEHOLDER, type OutboxFiles } from './outbox.cjs';
 import { errorCode, errorMessage } from './errors.cjs';
 import type { KnowledgeSource } from './knowledge-contracts.cjs';
 import type {
@@ -19,7 +20,8 @@ import type {
 // knowledge: set for an LLM that writes a knowledge entry (no send tools; saves through knowledge__save).
 export type SessionBinding = Readonly<{ sessionId: string; target: Readonly<BoundTargetValue>; credentialRef: string; tabId?: number; knowledge?: Readonly<KnowledgeSource> }>;
 export type BindingInput = { target: BoundTargetValue; credentialRef: string; tabId?: number; knowledge?: KnowledgeSource };
-export type ReplyCredential = { mcp: McpCredential; dispose(): void };
+// An MCP credential, or in no-MCP mode an outbox the LLM writes to instead (outbox.cts).
+export type ReplyCredential = { mcp?: McpCredential; outbox?: OutboxFiles; dispose(): void };
 // What a reply needs to start again in the same conversation after the service restarts.
 export type RestorableReply = {
   sessionId: string; title: string; cwd: string; llm: Llm; roles: ReplyRole[]; conversationId: string;
@@ -213,10 +215,12 @@ export function createSessionManager({ spawn, shell, cwd, replayLimit = 256 * 10
             replyCredential = prepareReply?.({...sessionBinding,principal});
             if (replyCredential?.dispose) disposables.push(replyCredential);
           }
-          const prompt = c.codexPrompt ?? '';
+          const outbox = replyCredential?.outbox;
+          const prompt = outbox ? (c.codexPrompt ?? '').replaceAll(OUTBOX_PLACEHOLDER, outbox.dir) : c.codexPrompt ?? '';
           const launch: SpawnPty = replying && spawnReply ? (_file, _args, options) => spawnReply(prompt, options) : replying && c.replyLlm==="claude" ? (_file,_args,options)=>spawnClaudeProcess(prompt,options,spawn) : spawn;
           pty = launch(replying ? codex : shell, replying ? ["--no-alt-screen", "--no-daemon", "--sandbox", "danger-full-access", "--ask-for-approval", "never", "-C", directory, prompt] : [], {
-            ...(replyCredential ? {mcp:replyCredential.mcp} : {}),
+            ...(replyCredential?.mcp ? {mcp:replyCredential.mcp} : {}),
+            ...(outbox ? {outbox} : {}),
             ...(conversation ? {conversation} : {}),
             llm:c.replyLlm||"codex",
             name: "xterm-256color",

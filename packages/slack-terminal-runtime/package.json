@@ -101,6 +101,10 @@
       "types": "./src/settings.cts",
       "default": "./src/settings.cjs"
     },
+    "./tool-mode": {
+      "types": "./src/tool-mode.cts",
+      "default": "./src/tool-mode.cjs"
+    },
     "./owned-children": {
       "types": "./src/owned-children.cts",
       "default": "./src/owned-children.cjs"

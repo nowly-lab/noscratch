@@ -138,3 +138,35 @@ test('a waiting send of the other kind is dropped on restore', async () => {
     assert.deepEqual(tools, restored, saved.pending?.toolName);
   }
 });
+
+// A reply is resumed only by a service of the mode it started in (--no-mcp or not): the LLM was told
+// either the MCP tools or its outbox files, and the other mode has neither. A record from before
+// the mode existed was started with MCP.
+test('a reply saved in one tool mode is not resumed by a service of the other mode', async () => {
+  const base = reply('mode');
+  const [files] = savedReplies({
+    restorable: [{ sessionId: base.sessionId, title: base.title, cwd: base.cwd, llm: base.llm, roles: base.roles, conversationId: base.conversationId, target: base.target, tabId: base.tabId, principal: base.principal }],
+    metas: [{ sessionId: base.sessionId, generation: 'g', provider: 'slack', workspaceName: 'Acme', conversationLabel: 'Acme', llm: 'claude', startedAt: 1 }],
+    pending: () => null, toolMode: 'files',
+  });
+  assert.equal(files.toolMode, 'files');
+  const dir = profile();
+  try {
+    assert.equal(createReplySessionStore({ profile: dir, onError: () => {} }).save([files]), true);
+    assert.equal(createReplySessionStore({ profile: dir }).load()[0].toolMode, 'files');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  const old: SavedReply = { ...reply('old'), pending: null };
+  const run = async (saved: SavedReply, toolMode: 'mcp' | 'files') => {
+    const started: string[] = [];
+    const count = await restoreReplies({
+      saved: [saved], directory: createReplyDirectory(), now: () => 5, toolMode,
+      bindings: { registerCapture: () => 'ref' }, pending: { restore: () => assert.fail('nothing waits') },
+      manager: { appId: 'app', async createReplySession() { started.push(saved.sessionId); return { ok: true, value: { id: saved.sessionId, generation: 'g2', title: '', cwd: '/tmp', state: 'running', exitCode: null, controller: null, cols: 1, rows: 1, sequence: 0 } }; }, publish: () => {} },
+    });
+    return { count, started: started.length };
+  };
+  assert.deepEqual(await run(files, 'files'), { count: 1, started: 1 });
+  assert.deepEqual(await run(files, 'mcp'), { count: 0, started: 0 });
+  assert.deepEqual(await run(old, 'mcp'), { count: 1, started: 1 });
+  assert.deepEqual(await run(old, 'files'), { count: 0, started: 0 });
+});

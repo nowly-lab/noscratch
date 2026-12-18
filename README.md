@@ -11,7 +11,10 @@ Start development mode on a Mac (macOS, Node 24.20+, git) without cloning by han
 ```sh
 npx -y github:nowly-lab/noscratch                  # clones into ~/.noscratch, installs, runs pnpm dev
 npx -y github:nowly-lab/noscratch -- --no-electron # arguments after -- go to pnpm dev
+npx -y github:nowly-lab/noscratch -- --no-mcp      # reply LLMs get no MCP server and no hooks
 ```
+
+`--no-mcp` is for an account where Claude Code's hooks and MCP are not allowed: the reply and knowledge LLMs (Claude Code and Codex) start with no MCP server and hooks off, and write the reply or knowledge text to a file instead; it still waits in the Mac app until you press 「送信」 or 「保存」 ([details](docs/development/README.md#no-mcp-mode---no-mcp)).
 
 `--dir <path>` and `--ref <branch>` choose the folder and branch (an existing checkout must already be on that branch); run it again to fast-forward a clean checkout. `--repo <url>` clones another URL, such as a fork. While it runs, the Chrome extension connects to it: load `~/.noscratch/.dwarf/terminal/extension` once in chrome://extensions with Load unpacked (⌘⇧. shows hidden folders). Ctrl-C gives Chrome's connection back; do not run the installed app at the same time. Development mode sends nothing off the Mac ([details](docs/development/README.md#development-mode-pnpm-dev-nothing-leaves-this-mac)).
 

@@ -53,6 +53,19 @@ npx -y github:nowly-lab/noscratch [--dir <path>] [--ref <branch>] [--repo <git u
 
 `--no-electron` (`pnpm --dir apps/desktop dev:terminal -- --no-electron`) runs everything except Electron. Ctrl-C stops every child it started, except a service that holds replies (above).
 
+### No-MCP mode (`--no-mcp`)
+
+`npx -y github:nowly-lab/noscratch -- --no-mcp` (or `pnpm dev -- --no-mcp`) is for an account where Claude Code's hooks and MCP are not allowed. The loop gives the service `NOSCRATCH_NO_MCP=1` (`apps/desktop/dev-service.mts` `devToolMode`), and the service starts every reply and knowledge LLM without MCP (`packages/slack-terminal-runtime/src/tool-mode.cts`):
+
+- **Claude Code:** `--strict-mcp-config` with no `--mcp-config`, `disableAllHooks`, `--setting-sources ''`, `--tools Read,Glob,Grep,Write`, `--add-dir <outbox>`, `--allowedTools` with `Edit(//<outbox>/send.md)`, `Edit(//<outbox>/attachments.txt)` and `Edit(//<outbox>/knowledge.md)` only, and `--permission-mode dontAsk`, so it can write those three files and nothing else (`claude-process.cts`). A profile path with `,` `(` `)` `*` `?` `[` `]` `{` `}` or `\` would change those rules, so a reply refuses to start there (`OUTBOX_PATH_UNSUPPORTED`).
+- **Codex:** every inherited MCP server is turned off and none is added; `features.hooks`, `features.apps` and `features.plugins` are off, and the app server's resolved config must report no MCP server before the reply starts (`codex-config.cts` `createCodexNoMcpConfig`, `assertCodexNoMcp`). Codex keeps its `danger-full-access` shell, as in MCP mode. A Codex older than one of these `features.*` keys rejects the key; the key is then left out, since that Codex has no such feature.
+- **Outbox:** each reply has `.dwarf/terminal/profile/outbox/<session id>/` (0700). The LLM writes `send.md` (the final text; Slack attachments first in `attachments.txt`, one path per line) or, from a bookmark, `knowledge.md`. The service reads each file once it stops changing, removes it, checks it the same way as the MCP tools (`llm-offer.cts` `offerLlmCall`) and puts it in the Mac app's send or save panel; the outcome goes to `result.json` (removed as soon as a new file appears, so the LLM never reads the outcome of its previous one), which the LLM reads to tell you. `knowledge/` holds a read-only copy of the reply workspace's saved knowledge. The outbox is removed with its reply (`outbox.cts`).
+- In this mode the LLM cannot read more of the conversation than the reply started with.
+
+The mode is part of the service's record (`dev-service.json`) and of each saved reply (`reply-sessions.json`): running `npx` again with or without `--no-mcp` restarts a service started in the other mode, and its replies end (a reply resumes only in the mode it started in). After resuming, the service removes every outbox folder no running reply owns. The service reads `NOSCRATCH_NO_MCP` in any build, but only the development loop sets it, so the installed app keeps MCP.
+
+Every Codex reply, in either mode, runs with `features.hooks=false`: Noscratch uses no hooks.
+
 **Offline.** Every child runs with `NOSCRATCH_OFFLINE=1` and without `NOSCRATCH_POSTHOG_TOKEN`, whatever the developer's shell holds. In that mode:
 
 | Outbound path the product owns | In development mode |

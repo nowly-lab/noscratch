@@ -46,8 +46,7 @@
           "symbol": "knowledgeButton",
           "role": "rule"
         }
-      ],
-      "changed": true
+      ]
     },
     {
       "id": "runtime",

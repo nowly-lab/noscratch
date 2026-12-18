@@ -6,7 +6,7 @@ import * as path from 'node:path';
 import { z } from 'zod';
 import { callable, importFile, shape } from './helpers/typed-loaders-a.cjs';
 // dev-service.mts is ESM tooling run by Node type stripping; only the members used are checked.
-const Module = z.object({ prepareDevServiceStart: callable, devServiceEnv: callable, serviceExitShutdownCode: callable, serviceSourceHash: callable, readDevServiceRecord: callable, writeDevServiceRecord: callable, reusableService: callable, keepServiceOnExit: callable });
+const Module = z.object({ prepareDevServiceStart: callable, devServiceEnv: callable, serviceExitShutdownCode: callable, serviceSourceHash: callable, readDevServiceRecord: callable, writeDevServiceRecord: callable, reusableService: callable, keepServiceOnExit: callable, devToolMode: callable });
 const load = async () => shape(Module, await importFile(path.resolve(__dirname, '../dev-service.mts')));
 
 test('the loop start clears a stop marker and a cancelled start record left by the native host', async (t) => {
@@ -24,8 +24,11 @@ test('the loop start clears a stop marker and a cancelled start record left by t
 
 test('the service child gets the checkout bridge, the checkout product version and the loop Electron main', async () => {
   const { devServiceEnv } = await load();
-  const env = z.record(z.string(), z.string()).parse(devServiceEnv({ NOSCRATCH_OFFLINE: '1', PATH: '/bin' }, '0.6.9', '/r/.dwarf/terminal/dev-build/main.cjs'));
+  const env = z.record(z.string(), z.string()).parse(devServiceEnv({ NOSCRATCH_OFFLINE: '1', PATH: '/bin', NOSCRATCH_NO_MCP: '1' }, '0.6.9', '/r/.dwarf/terminal/dev-build/main.cjs', 'mcp'));
   assert.deepEqual(env, { NOSCRATCH_OFFLINE: '1', PATH: '/bin', NOSCRATCH_DEV_BROWSER_BRIDGE: '1', NOSCRATCH_DEV_RUNTIME_VERSION: '0.6.9', NOSCRATCH_DEV_APP_MAIN: '/r/.dwarf/terminal/dev-build/main.cjs' });
+  // --no-mcp: the service starts its reply and knowledge LLMs without MCP (tool-mode.cts).
+  const files = z.record(z.string(), z.string()).parse(devServiceEnv({ PATH: '/bin' }, '0.6.9', '/m.cjs', 'files'));
+  assert.equal(files.NOSCRATCH_NO_MCP, '1');
 });
 
 test('only a service that stops after ready ends the loop from its exit; before ready the start fails', async () => {
@@ -78,8 +81,11 @@ test('the dev service record round-trips privately and a damaged one reads as no
   const { readDevServiceRecord, writeDevServiceRecord } = await load();
   const profile = tempDir(t, 'noscratch-dev-record-');
   assert.equal(readDevServiceRecord(profile), null);
-  writeDevServiceRecord(profile, { pid: 42, sourceHash: 'a'.repeat(64) });
-  assert.deepEqual(readDevServiceRecord(profile), { pid: 42, sourceHash: 'a'.repeat(64) });
+  writeDevServiceRecord(profile, { pid: 42, sourceHash: 'a'.repeat(64), toolMode: 'files' });
+  assert.deepEqual(readDevServiceRecord(profile), { pid: 42, sourceHash: 'a'.repeat(64), toolMode: 'files' });
+  // A record an older loop wrote has no mode: it reads as none, so that service is restarted.
+  fs.writeFileSync(path.join(profile, 'dev-service.json'), JSON.stringify({ pid: 42, sourceHash: 'a'.repeat(64) }));
+  assert.equal(readDevServiceRecord(profile), null);
   assert.equal(fs.statSync(path.join(profile, 'dev-service.json')).mode & 0o777, 0o600);
   fs.writeFileSync(path.join(profile, 'dev-service.json'), '{broken');
   assert.equal(readDevServiceRecord(profile), null);
@@ -87,13 +93,16 @@ test('the dev service record round-trips privately and a damaged one reads as no
 
 test('a running service is reused only when this loop started it from the same sources', async () => {
   const { reusableService } = await load();
-  const record = { pid: 7, sourceHash: 'h' };
-  assert.equal(reusableService({ running: true, record, descriptorPid: 7, sourceHash: 'h' }), true);
-  assert.equal(reusableService({ running: false, record, descriptorPid: 7, sourceHash: 'h' }), false);
-  assert.equal(reusableService({ running: true, record: null, descriptorPid: 7, sourceHash: 'h' }), false);
-  assert.equal(reusableService({ running: true, record, descriptorPid: 8, sourceHash: 'h' }), false);
-  assert.equal(reusableService({ running: true, record, descriptorPid: null, sourceHash: 'h' }), false);
-  assert.equal(reusableService({ running: true, record, descriptorPid: 7, sourceHash: 'other' }), false);
+  const record = { pid: 7, sourceHash: 'h', toolMode: 'mcp' };
+  const same = { running: true, record, descriptorPid: 7, sourceHash: 'h', toolMode: 'mcp' };
+  assert.equal(reusableService(same), true);
+  assert.equal(reusableService({ ...same, running: false }), false);
+  assert.equal(reusableService({ ...same, record: null }), false);
+  assert.equal(reusableService({ ...same, descriptorPid: 8 }), false);
+  assert.equal(reusableService({ ...same, descriptorPid: null }), false);
+  assert.equal(reusableService({ ...same, sourceHash: 'other' }), false);
+  // npx ... -- --no-mcp after a loop without it (or the other way): the service is started again.
+  assert.equal(reusableService({ ...same, toolMode: 'files' }), false);
 });
 
 test('the loop leaves the service running only while it holds replies, never in the offline check', async () => {
@@ -101,4 +110,11 @@ test('the loop leaves the service running only while it holds replies, never in 
   assert.equal(keepServiceOnExit({ checkOffline: false, sessions: 1 }), true);
   assert.equal(keepServiceOnExit({ checkOffline: false, sessions: 0 }), false);
   assert.equal(keepServiceOnExit({ checkOffline: true, sessions: 3 }), false);
+});
+
+test('pnpm dev -- --no-mcp picks the files tool mode, anything else keeps MCP', async () => {
+  const { devToolMode } = await load();
+  assert.equal(devToolMode(['node', 'dev-terminal.mts', '--no-mcp']), 'files');
+  assert.equal(devToolMode(['node', 'dev-terminal.mts']), 'mcp');
+  assert.equal(devToolMode(['node', 'dev-terminal.mts', '--no-electron']), 'mcp');
 });

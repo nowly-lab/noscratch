@@ -32,7 +32,7 @@ import { createInterface } from 'node:readline';
 import react from '@vitejs/plugin-react';
 import { createServer, transformWithOxc, type Plugin, type ViteDevServer } from 'vite';
 import { claimNativeHost, releaseNativeHost } from './dev-native-host.mts';
-import { devServiceEnv, keepServiceOnExit, prepareDevServiceStart, readDevServiceRecord, removeDevServiceRecord, reusableService, serviceExitShutdownCode, serviceSourceHash, writeDevServiceRecord } from './dev-service.mts';
+import { devServiceEnv, devToolMode, keepServiceOnExit, prepareDevServiceStart, readDevServiceRecord, removeDevServiceRecord, reusableService, serviceExitShutdownCode, serviceSourceHash, writeDevServiceRecord } from './dev-service.mts';
 import { readProductVersion } from './product-metadata.mts';
 
 const source = import.meta.dirname;
@@ -42,6 +42,8 @@ const output = path.join(root, '.dwarf/terminal/dev-build');
 const profile = path.join(root, '.dwarf/terminal/profile');
 const serviceCli = path.join(root, 'apps/local-server/src/cli.cjs');
 const withElectron = !process.argv.includes('--no-electron');
+// `--no-mcp`: the reply and knowledge LLMs get no MCP server and no hooks (company accounts that forbid them).
+const toolMode = devToolMode(process.argv);
 const extensionOutput = path.join(root, '.dwarf/terminal/extension');
 const hostDirectory = path.join(os.homedir(), 'Library/Application Support/Google/Chrome/NativeMessagingHosts');
 // `pnpm dev:check-offline` only: Electron records Chromium's network log there and, because that
@@ -207,7 +209,7 @@ async function startService(sourceHash: string): Promise<void> {
   const record = readDevServiceRecord(profile);
   const descriptorPid: unknown = running ? require('@slack-terminal/runtime/descriptor').readDescriptor(profile)?.pid : undefined;
   const pid = typeof descriptorPid === 'number' ? descriptorPid : null;
-  if (!checkDirectory && pid !== null && reusableService({ running, record, descriptorPid: pid, sourceHash })) {
+  if (!checkDirectory && pid !== null && reusableService({ running, record, descriptorPid: pid, sourceHash, toolMode })) {
     servicePid = pid;
     serviceAnswers = true;
     watchService(pid);
@@ -218,7 +220,7 @@ async function startService(sourceHash: string): Promise<void> {
   // not be offline, and one started from other sources runs other code: stop it, then run our own.
   if (running) {
     const ours = record !== null && pid !== null && record.pid === pid;
-    log(!ours ? `stopping a service for ${profile} that this loop did not start (it may not be offline)` : checkDirectory ? 'stopping the service an earlier loop left running (the offline check starts its own; its replies end)' : 'the service sources changed since the running service started: restarting it (its replies end)');
+    log(!ours ? `stopping a service for ${profile} that this loop did not start (it may not be offline)` : checkDirectory ? 'stopping the service an earlier loop left running (the offline check starts its own; its replies end)' : 'the service sources or the MCP mode (--no-mcp) changed since the running service started: restarting it (replies resume only when the MCP mode is unchanged)');
     if ((await serviceCliRun('stop')) !== 0) throw new Error('could not stop the running service for the checkout profile');
   }
   stillRunning();
@@ -234,7 +236,7 @@ async function startService(sourceHash: string): Promise<void> {
   // pipe to this loop, so it keeps writing after the loop is gone.
   const child = spawn(process.execPath, [serviceCli, '--profile', profile, 'serve'], {
     cwd: root,
-    env: devServiceEnv(childEnv, version, path.join(output, 'main.cjs')),
+    env: devServiceEnv(childEnv, version, path.join(output, 'main.cjs'), toolMode),
     stdio: ['ignore', out, out],
     detached: true,
   });
@@ -267,8 +269,8 @@ async function startService(sourceHash: string): Promise<void> {
   });
   if (!child.pid) throw new Error('service started without a pid');
   stillRunning();
-  writeDevServiceRecord(profile, { pid: child.pid, sourceHash });
-  log(`service ready (pid ${String(child.pid)}, loopback only; log ${logFile})`);
+  writeDevServiceRecord(profile, { pid: child.pid, sourceHash, toolMode });
+  log(`service ready (pid ${String(child.pid)}, loopback only; log ${logFile})${toolMode === 'files' ? '; no-MCP mode: reply LLMs get no MCP server and no hooks' : ''}`);
 }
 
 // The loop is stopping: leave the service running while it holds replies (keepServiceOnExit),

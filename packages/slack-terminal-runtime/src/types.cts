@@ -16,6 +16,8 @@ export type ReplyContext = Context & (
   | { provider: "x"; channelId: string; mode: "reply" | "quote" | "post"; accountHandle: string; memo?: string }
   | { provider: "teams"; channelId: string; accountId: string }
 );
+// No-MCP mode: the folder a reply LLM writes its text to, and its files (outbox.cts).
+export type OutboxFiles = { dir: string; send: string; attachments: string; knowledge: string; result: string; knowledgeDir: string };
 export type BoundTarget = {
   provider: 'slack' | 'chatwork' | 'gmail' | 'x' | 'teams'; connectionId: string; workspaceId: string;
   accountId: string; conversationId: string; threadId: string; messageId: string;
@@ -123,6 +125,8 @@ export type McpCredential = { endpoint: string; token: string };
 export type Conversation = { id: string; resume: boolean };
 export type PtyOptions = {
   mcp?: McpCredential; codexPath?: string; claudePath?: string; llm?: Llm;
+  // No-MCP mode: no MCP credential; the LLM writes its text into this outbox (outbox.cts).
+  outbox?: OutboxFiles;
   // The LLM's own conversation: Claude takes a chosen id (new or resumed); Codex resumes a known thread.
   conversation?: Conversation;
   name: string; cols: number; rows: number; cwd: string; env: Record<string, string>;
