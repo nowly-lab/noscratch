@@ -395,6 +395,8 @@ test("knowledge list and show read the saved knowledge offline, unscoped entries
   assert.equal(fs.existsSync(knowledgeDirectory(profile)), false, "the profile holds no knowledge");
 
   const queried = await command(profile, ["knowledge", "list", "--query", "リリース", "--folder", folder]);
+  // "--folder" as the query text is a query, not the option.
+  assert.equal((await command(profile, ["knowledge", "list", "--query", "--folder", "--folder", folder])).code, 0);
   assert.deepEqual(entriesOf(queried).map((e) => e.id), [scoped.id]);
 
   for (const [entry, text] of [[scoped, "リリース手順\n1. タグを打つ"], [unscoped, "署名なしのメモ"]] as const) {

@@ -289,3 +289,28 @@ test('knowledgeStores gives one store per real folder', t => {
   assert.equal(stores.at(folder), stores.at(path.join(folder, '.')));
   assert.notEqual(stores.at(folder), stores.at(os.tmpdir()));
 });
+
+// Working folders are often git checkouts: knowledge/ ignores itself so a `git add -A` never takes it.
+test('knowledge/ carries a .gitignore that ignores everything in it', async t => {
+  const { store, dir } = fixture(t);
+  await store.save(draft('gitに入れない'));
+  assert.equal(nodeFs.readFileSync(path.join(dir, '.gitignore'), 'utf8'), '*\n');
+});
+
+// Reading refuses what saving refuses: a knowledge/ that is a link is never followed.
+test('search and read never follow a knowledge/ link', async t => {
+  const { profile: folder } = fixture(t);
+  const other = nodeFs.mkdtempSync(path.join(os.tmpdir(), 'knowledge-other-'));
+  t.after(() => nodeFs.rmSync(other, { recursive: true, force: true }));
+  const planted = createKnowledgeStore({ folder: other });
+  const entry = (await planted.save(draft('よそのナレッジ'))).entry;
+  nodeFs.symlinkSync(path.join(other, 'knowledge'), path.join(folder, 'knowledge'));
+  const store = createKnowledgeStore({ folder });
+  assert.equal(await rejectsWith(async () => store.search({})), 'KNOWLEDGE_INVALID');
+  assert.equal(await rejectsWith(async () => store.read(entry.id)), 'KNOWLEDGE_INVALID');
+  // A folder with no knowledge/ yet simply has none.
+  const empty = nodeFs.mkdtempSync(path.join(os.tmpdir(), 'knowledge-empty-'));
+  t.after(() => nodeFs.rmSync(empty, { recursive: true, force: true }));
+  assert.deepEqual(createKnowledgeStore({ folder: empty }).search({}), []);
+  assert.equal(nodeFs.existsSync(path.join(empty, 'knowledge')), false);
+});

@@ -30,7 +30,6 @@ export type ReplyManagerOptions = {
   checkLlm?: (llm: Llm) => Promise<LlmReadiness>;
   now?: () => number;
   directory?: ReplyDirectory;
-  /** Saved knowledge; one store shared with the MCP gateway. Defaults to the profile's own. */
   /** The saved knowledge of a working folder (knowledge.cts knowledgeStores). */
   knowledgeAt?: (folder: string) => KnowledgeStore;
   /** 'files' (no-MCP mode): prompts name the outbox files instead of the MCP tools. */

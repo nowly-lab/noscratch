@@ -286,7 +286,8 @@ const KNOWLEDGE_USAGE = "Usage: slack-terminal knowledge list [--query <text>] [
 function knowledgeCommand(argv: string[], write: (value: object) => void, stderr: { write(value: string): void }): number {
   const args = [...argv];
   let folder = process.cwd();
-  const at = args.indexOf("--folder");
+  // The option, not a "--folder" given as the value of --query.
+  const at = args.findIndex((value, index) => value === "--folder" && args[index - 1] !== "--query");
   if (at !== -1) {
     const given = args[at + 1];
     if (given === undefined || !path.isAbsolute(given)) throw invalidArgument(KNOWLEDGE_USAGE);

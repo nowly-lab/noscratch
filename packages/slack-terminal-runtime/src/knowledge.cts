@@ -96,15 +96,32 @@ const inScope = (entry: KnowledgeIndexEntry, scope: KnowledgeScope | undefined):
 export function createKnowledgeStore({ folder, now = Date.now, newId = randomUUID, fs = nodeFs, lockTimeoutMs = 2000 }: KnowledgeStoreOptions): KnowledgeStore {
   const dir = knowledgeDirectory(folder), indexFile = path.join(dir, "index.json"), entriesDir = path.join(dir, "entries"), listFile = path.join(dir, "index.md");
   // The working folder must already be a real directory of this user; it is left as it is.
+  const checkFolder = (): void => {
+    if (!path.isAbsolute(folder)) throw Error("relative");
+    const info = fs.lstatSync(folder);
+    if (info.isSymbolicLink() || !info.isDirectory() || (process.getuid && info.uid !== process.getuid())) throw Error("unsafe");
+  };
   const directory = (): void => {
     try {
-      if (!path.isAbsolute(folder)) throw Error("relative");
-      const info = fs.lstatSync(folder);
-      if (info.isSymbolicLink() || !info.isDirectory() || (process.getuid && info.uid !== process.getuid())) throw Error("unsafe");
+      checkFolder();
       privateProfile(dir, fs);
+      // Working folders are often git checkouts: knowledge/ ignores itself.
+      const ignore = path.join(dir, ".gitignore");
+      if (readPrivate(ignore, fs) !== "*\n") atomicWrite(ignore, "*\n", fs);
+    } catch { throw knowledgeError("KNOWLEDGE_INVALID"); }
+  };
+  // Reading checks what saving checks, without creating anything: false when there is no knowledge/ yet.
+  const readable = (): boolean => {
+    try {
+      checkFolder();
+      const info = fs.lstatSync(dir, { throwIfNoEntry: false });
+      if (!info) return false;
+      if (info.isSymbolicLink() || !info.isDirectory()) throw Error("unsafe");
+      return true;
     } catch { throw knowledgeError("KNOWLEDGE_INVALID"); }
   };
   function readIndex(): KnowledgeIndex {
+    if (!readable()) return { version: 1, entries: [] };
     let raw: string | null;
     try { raw = readPrivate(indexFile, fs); }
     catch { throw knowledgeError("KNOWLEDGE_INVALID"); }
