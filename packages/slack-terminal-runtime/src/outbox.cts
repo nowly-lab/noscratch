@@ -14,7 +14,8 @@ import type { LlmOfferResult } from './llm-offer.cjs';
 import type { KnowledgeStore } from './knowledge.cjs';
 import type { KnowledgeScope } from './knowledge-contracts.cjs';
 
-export type OutboxFiles = { dir: string; send: string; attachments: string; knowledge: string; result: string; knowledgeDir: string };
+import type { OutboxFiles } from './types.cjs';
+export type { OutboxFiles };
 export type OutboxBody = { kind: 'send' | 'knowledge'; text: string; attachments: string[] };
 export type Outbox = { files: OutboxFiles; flush(): Promise<void>; dispose(): void };
 export type OutboxOptions = {

@@ -1,4 +1,3 @@
-import type { OutboxFiles } from './outbox.cjs';
 // Browser-safe, type-only protocol model shared by the runtime, desktop renderer
 // and terminal extension. Keep this module free of Node or SDK types.
 import type { ReplyPreferences, ReplyProvider, ReplyRole } from "./reply-preferences-contracts.cjs";
@@ -17,6 +16,8 @@ export type ReplyContext = Context & (
   | { provider: "x"; channelId: string; mode: "reply" | "quote" | "post"; accountHandle: string; memo?: string }
   | { provider: "teams"; channelId: string; accountId: string }
 );
+// No-MCP mode: the folder a reply LLM writes its text to, and its files (outbox.cts).
+export type OutboxFiles = { dir: string; send: string; attachments: string; knowledge: string; result: string; knowledgeDir: string };
 export type BoundTarget = {
   provider: 'slack' | 'chatwork' | 'gmail' | 'x' | 'teams'; connectionId: string; workspaceId: string;
   accountId: string; conversationId: string; threadId: string; messageId: string;

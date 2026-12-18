@@ -50,3 +50,17 @@ test('in MCP mode nothing changes: an MCP credential and no outbox', { timeout: 
   assert.ok(launched.options.mcp);
   assert.equal(launched.options.outbox, undefined);
 });
+
+test('a reply started from a message in no-MCP mode is told to write its outbox, with the real folder', { timeout: 20000 }, async t => {
+  const launched: { prompt: string; options: PtyOptions }[] = [];
+  const rt = await makeRuntime({ toolMode: 'files', resolveCapture: async () => ({ target }), spawnReply: (prompt, options) => { launched.push({ prompt, options }); return { write() {}, resize() {}, kill() {}, onData() {}, onExit() {} }; } });
+  t.after(() => rt.cleanup());
+  const context = { workspaceId: target.workspaceId, workspaceName: 'Fixture', channelId: target.conversationId, messageTs: target.messageId, threadTs: target.threadId, messages: [{ ts: target.messageId, author: 'User', text: 'Reply' }], completeness: 'complete', note: '' };
+  const response = await rt.command('panel', 'reply-start', { requestId: 'files', issuedAt: 0, captureId: 'capture', context });
+  assert.equal(JSON.stringify(response).includes('"ok":true'), true, JSON.stringify(response));
+  const first = defined(launched[0], 'launched reply');
+  const outbox = defined(first.options.outbox, 'outbox');
+  assert.ok(first.prompt.includes(`${outbox.dir}/send.md`));
+  assert.ok(!first.prompt.includes(OUTBOX_PLACEHOLDER));
+  assert.ok(!first.prompt.includes('__send_message'));
+});

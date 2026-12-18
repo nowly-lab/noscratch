@@ -122,6 +122,7 @@ export async function createRuntime({
   const knowledge = createKnowledgeStore({ profile });
   const manager = createReplyManager({
     manager: base,
+    toolMode,
     directory,
     knowledge,
     userData: profile,
