@@ -165,8 +165,11 @@ export function snapshotKnowledge(dir: string, store: Pick<KnowledgeStore, 'sear
 // an unsent draft.
 export function sweepOutboxes(profile: string, live: ReadonlySet<string>): void {
   const root = path.join(fs.realpathSync(profile), 'outbox');
-  let names: string[];
-  try { names = fs.readdirSync(root); }
+  let entry: fs.Stats;
+  try { entry = fs.lstatSync(root); }
   catch (error) { if (errorCode(error) === 'ENOENT') return; throw error; }
+  // Never through a link put in its place.
+  if (entry.isSymbolicLink() || !entry.isDirectory() || entry.uid !== process.getuid?.()) throw Error('Outbox must be a private directory.');
+  const names = fs.readdirSync(root);
   for (const name of names) if (!live.has(name)) fs.rmSync(path.join(root, name), { recursive: true, force: true });
 }

@@ -188,3 +188,13 @@ test('outbox folders no running reply owns are removed', (t) => {
   assert.equal(fs.existsSync(outbox.files.dir), true);
   sweepOutboxes(profileDir(t), new Set());
 });
+
+test('the sweep never follows an outbox folder replaced by a link', (t) => {
+  const profile = profileDir(t);
+  const elsewhere = fs.mkdtempSync(path.join(os.tmpdir(), 'noscratch-elsewhere-'));
+  t.after(() => fs.rmSync(elsewhere, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(elsewhere, 'keep.md'), 'keep');
+  fs.symlinkSync(elsewhere, path.join(profile, 'outbox'));
+  assert.throws(() => sweepOutboxes(profile, new Set()));
+  assert.equal(fs.readFileSync(path.join(elsewhere, 'keep.md'), 'utf8'), 'keep');
+});
