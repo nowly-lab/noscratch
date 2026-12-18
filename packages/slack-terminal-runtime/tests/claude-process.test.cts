@@ -23,7 +23,7 @@ test('a resumed Claude reply continues the same session and sends no prompt agai
  assert(args.includes('--strict-mcp-config'));assert.equal(p.conversationId,'2f1f8f86-5b0f-4b55-9f43-6b9f1a0d1c11');
 });
 test('in no-MCP mode Claude gets no MCP server, no hooks, and may write only its outbox files', () => {
- const outbox={dir:'/p/outbox/s1',send:'/p/outbox/s1/send.md',attachments:'/p/outbox/s1/attachments.txt',knowledge:'/p/outbox/s1/knowledge.md',result:'/p/outbox/s1/result.json',knowledgeDir:'/p/outbox/s1/knowledge'};
+ const outbox={dir:'/p/outbox/s1',send:'/p/outbox/s1/send.md',attachments:'/p/outbox/s1/attachments.txt',knowledge:'/p/outbox/s1/knowledge.md',result:'/p/outbox/s1/result.json'};
  let args:string[]=[];const child:Pty={write(){},resize(){},kill(){},onData(){return {dispose(){}};},onExit(){return {dispose(){}};}};
  spawnClaudeProcess('fixture prompt',{...baseOptions,claudePath:'/fixture/claude',outbox},(_file,a)=>{args=a;return child;});
  const joined=JSON.stringify(args);
@@ -38,18 +38,18 @@ test('in no-MCP mode Claude gets no MCP server, no hooks, and may write only its
  assert.equal(args.at(-1),'fixture prompt');
 });
 test('a no-MCP outbox outside an absolute path is refused before any child starts', () => {
- const outbox={dir:'rel',send:'rel/send.md',attachments:'rel/a',knowledge:'rel/k',result:'rel/r',knowledgeDir:'rel/kd'};
+ const outbox={dir:'rel',send:'rel/send.md',attachments:'rel/a',knowledge:'rel/k',result:'rel/r'};
  assert.throws(()=>spawnClaudeProcess('x',{...baseOptions,outbox},()=>assert.fail('spawned')));
 });
 // The outbox files are named inside --allowedTools rules: a comma, bracket or glob character would
 // change the rule, so such a folder is refused (a space is fine: checked with Claude Code 2.1.352).
 test('a no-MCP outbox whose path would change the permission rule is refused', () => {
  for(const dir of ['/p/a,b/o','/p/a(b)/o','/p/a*/o','/p/a?/o','/p/a[b]/o','/p/a{b}/o','/p/a\\b/o']){
-  const outbox={dir,send:`${dir}/send.md`,attachments:`${dir}/attachments.txt`,knowledge:`${dir}/knowledge.md`,result:`${dir}/result.json`,knowledgeDir:`${dir}/knowledge`};
+  const outbox={dir,send:`${dir}/send.md`,attachments:`${dir}/attachments.txt`,knowledge:`${dir}/knowledge.md`,result:`${dir}/result.json`};
   assert.throws(()=>spawnClaudeProcess('x',{...baseOptions,outbox},()=>assert.fail('spawned')),/OUTBOX_PATH_UNSUPPORTED|使えない文字/,dir);
  }
  const dir='/p/with space/o';
  let args:string[]=[];
- spawnClaudeProcess('x',{...baseOptions,outbox:{dir,send:`${dir}/send.md`,attachments:`${dir}/attachments.txt`,knowledge:`${dir}/knowledge.md`,result:`${dir}/result.json`,knowledgeDir:`${dir}/knowledge`}},(_f,a)=>{args=a;return{write(){},resize(){},kill(){},onData(){},onExit(){}};});
+ spawnClaudeProcess('x',{...baseOptions,outbox:{dir,send:`${dir}/send.md`,attachments:`${dir}/attachments.txt`,knowledge:`${dir}/knowledge.md`,result:`${dir}/result.json`}},(_f,a)=>{args=a;return{write(){},resize(){},kill(){},onData(){},onExit(){}};});
  assert.ok(args.some(arg=>arg.includes('Edit(//p/with space/o/send.md)')));
 });

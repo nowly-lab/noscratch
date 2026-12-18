@@ -7,6 +7,9 @@ import { makeRuntime, type FixtureRuntime } from './fixtures/runtime.cjs';
 import { upstream, target } from './provider-harness.cjs';
 import { nacl, b64, bytes, seal, open } from '../src/crypto.cjs';
 import { LEGACY_EXTENSION_ID } from '../src/extension-origins.cjs';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
 import { KNOWLEDGE_MESSAGES, createKnowledgeStore } from '../src/knowledge.cjs';
 import type { ProviderSupervisor } from '../src/runtime.cjs';
 import type { BoundTarget } from '../src/types.cjs';
@@ -54,9 +57,9 @@ async function extensionDevice(rt: FixtureRuntime) {
 }
 
 // A reply session created by the runtime for `bound`, read through the MCP gateway with its own credential.
-async function bindReply(t: TestContext, rt: FixtureRuntime, endpoint: URL, tokens: string[], requestId: string, bound: BoundTarget) {
+async function bindReply(t: TestContext, rt: FixtureRuntime, endpoint: URL, tokens: string[], requestId: string, bound: BoundTarget, cwd: string) {
   const credentialRef = rt.replyBindings.registerCapture({ target: bound, tabId: 7, principal: 'owner', expiresAt: 1000 });
-  const result = await rt.manager.createReplySession('panel', { op: 'create', appId: rt.instanceId, requestId, cwd: rt.profile, title: requestId, codexPrompt: 'draft' }, { target: bound, credentialRef }, 'owner');
+  const result = await rt.manager.createReplySession('panel', { op: 'create', appId: rt.instanceId, requestId, cwd, title: requestId, codexPrompt: 'draft' }, { target: bound, credentialRef }, 'owner');
   assert.equal(result.ok, true, JSON.stringify(result));
   const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
   const { StreamableHTTPClientTransport } = await import('@modelcontextprotocol/sdk/client/streamableHttp.js');
@@ -66,6 +69,13 @@ async function bindReply(t: TestContext, rt: FixtureRuntime, endpoint: URL, toke
   const call = async (name: string, args: Record<string, unknown>): Promise<unknown> => JSON.parse(defined(ToolText.parse(await client.callTool({ name, arguments: args })).content[0], 'tool text').text);
   return { client, search: async () => Listed.parse(await call('knowledge__search', { limit: 50 })).entries.map(e => e.id), read: (id: string) => call('knowledge__read', { id }) };
 }
+
+// A working folder of the person's (the folder a reply or knowledge LLM runs in).
+const workFolder = (t: TestContext): string => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'knowledge-work-')));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  return dir;
+};
 
 async function startRuntime(t: TestContext) {
   const h = await upstream();
@@ -77,28 +87,36 @@ async function startRuntime(t: TestContext) {
   return { rt, tokens, endpoint: new URL(defined(descriptor.mcpEndpoint, 'MCP endpoint')) };
 }
 
-test('a selection saved through the extension bridge is readable only by replies bound to the same provider and workspace', { timeout: 20000 }, async t => {
+test('a selection saved through the extension bridge goes to the workspace folder and is readable only by replies bound to the same provider and workspace', { timeout: 20000 }, async t => {
   const { rt, tokens, endpoint } = await startRuntime(t);
+  const shared = workFolder(t);
 
-  // 1. The extension saves four selections over the bridge; the bound reply is slack / T000001.
+  // 1. Both slack workspaces use one working folder (the person chose it in the panel); a selection saved over
+  // the bridge goes there. A page without a workspace has no working folder and is refused.
   const device = await extensionDevice(rt);
   t.after(() => device.close());
+  for (const workspaceId of [target.workspaceId, 'T999999']) {
+    const set = await rt.command('panel', 'workspace-folder', { requestId: `folder-${workspaceId}`, workspace: { workspaceId, workspaceName: workspaceId }, cwd: shared }, 'owner');
+    assert.equal(set.ok, true, JSON.stringify(set));
+  }
   const save = async (requestId: string, provider: string, workspaceId: string | null, text: string) =>
     Saved.parse(await device.request({ op: 'knowledge-save', requestId, knowledge: { provider, workspaceId, text, sourceUrl: `https://example.invalid/${requestId}`, sourceTitle: requestId } })).value.knowledge.id;
   const own = await save('own', 'slack', target.workspaceId, 'リリース手順\n1. タグを打つ');
   const sameIdOtherProvider = await save('gmail-same-id', 'gmail', target.workspaceId, '別サービスの本文');
   const otherWorkspace = await save('other-workspace', 'slack', 'T999999', '別ワークスペースの本文');
-  const noWorkspace = await save('no-workspace', 'slack', null, 'ワークスペースなしの本文');
+  assert.equal(Failed.parse(await device.request({ op: 'knowledge-save', requestId: 'no-workspace', knowledge: { provider: 'slack', workspaceId: null, text: 'ワークスペースなしの本文', sourceUrl: 'https://example.invalid/none', sourceTitle: 'none' } })).code, 'INVALID_REQUEST');
+  assert.equal(createKnowledgeStore({ folder: shared }).search({ limit: 50 }).length, 3);
+  assert.equal(fs.existsSync(path.join(rt.profile, 'knowledge')), false, 'nothing is saved in the profile');
 
-  // 2. Replies bound by the runtime, each with its own MCP credential.
-  const bind = (requestId: string, bound: BoundTarget) => bindReply(t, rt, endpoint, tokens, requestId, bound);
+  // 2. Replies bound by the runtime in that folder, each with its own MCP credential.
+  const bind = (requestId: string, bound: BoundTarget, cwd = shared) => bindReply(t, rt, endpoint, tokens, requestId, bound, cwd);
   const notFound = { ok: false, code: 'KNOWLEDGE_NOT_FOUND', message: KNOWLEDGE_MESSAGES.KNOWLEDGE_NOT_FOUND };
 
   const matching = await bind('matching', target);
   assert.ok((await matching.client.listTools()).tools.some(tool => tool.name === 'knowledge__search'));
   assert.deepEqual(await matching.search(), [own]);
   assert.equal(Read.parse(await matching.read(own)).entry.text, 'リリース手順\n1. タグを打つ');
-  for (const id of [sameIdOtherProvider, otherWorkspace, noWorkspace]) assert.deepEqual(Failed.parse(await matching.read(id)), notFound);
+  for (const id of [sameIdOtherProvider, otherWorkspace]) assert.deepEqual(Failed.parse(await matching.read(id)), notFound);
 
   // Same workspace string, another provider: sees only its own provider's entry.
   const gmail = await bind('gmail', { ...target, provider: 'gmail' });
@@ -110,10 +128,15 @@ test('a selection saved through the extension bridge is readable only by replies
   assert.deepEqual(await other.search(), [otherWorkspace]);
   assert.deepEqual(Failed.parse(await other.read(own)), notFound);
 
+  // The same workspace in another working folder sees that folder's knowledge only.
+  const moved = await bind('moved', target, workFolder(t));
+  assert.deepEqual(await moved.search(), []);
+  assert.deepEqual(Failed.parse(await moved.read(own)), notFound);
+
   // A binding whose workspace is not a knowledge workspace id sees nothing at all.
   const invalid = await bind('invalid', { ...target, workspaceId: 'not-a-workspace' });
   assert.deepEqual(await invalid.search(), []);
-  for (const id of [own, noWorkspace]) assert.deepEqual(Failed.parse(await invalid.read(id)), notFound);
+  assert.deepEqual(Failed.parse(await invalid.read(own)), notFound);
 
   // No credential, or an unknown one, reaches nothing.
   assert.equal((await fetch(endpoint)).status, 401);
@@ -126,7 +149,8 @@ test('a knowledge LLM saves only on 保存, into its own workspace, and a reply 
   const { rt, tokens, endpoint } = await startRuntime(t);
   const source = { sourceUrl: 'https://app.slack.com/client/T000001/C000001', sourceTitle: 'general - Slack' };
   const credentialRef = rt.replyBindings.registerCapture({ target, tabId: 7, principal: 'owner', expiresAt: 1000 });
-  const started = await rt.manager.createReplySession('panel', { op: 'create', appId: rt.instanceId, requestId: 'knowledge', cwd: rt.profile, title: 'ナレッジ · Acme', codexPrompt: 'notes' }, { target, credentialRef, tabId: 7, knowledge: source }, 'owner');
+  const folder = workFolder(t);
+  const started = await rt.manager.createReplySession('panel', { op: 'create', appId: rt.instanceId, requestId: 'knowledge', cwd: folder, title: 'ナレッジ · Acme', codexPrompt: 'notes' }, { target, credentialRef, tabId: 7, knowledge: source }, 'owner');
   const session = started.ok && started.value && 'id' in started.value ? started.value : assert.fail(JSON.stringify(started));
   const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
   const { StreamableHTTPClientTransport } = await import('@modelcontextprotocol/sdk/client/streamableHttp.js');
@@ -136,7 +160,7 @@ test('a knowledge LLM saves only on 保存, into its own workspace, and a reply 
   const names = (await client.listTools()).tools.map(tool => tool.name);
   assert.ok(names.includes('knowledge__save'));
   assert.ok(!names.includes('slack__send_message'));
-  const store = createKnowledgeStore({ folder: rt.profile });
+  const store = createKnowledgeStore({ folder });
   assert.equal(ToolText.parse(await client.callTool({ name: 'knowledge__save', arguments: { operationId: 'o', text: 'リリース手順\n補足: 金曜は避ける' } })).isError, false);
   assert.deepEqual(store.search({}), [], 'nothing is saved before 保存');
   const listed = rt.replyControl.list();
@@ -149,7 +173,9 @@ test('a knowledge LLM saves only on 保存, into its own workspace, and a reply 
   assert.equal(entry?.workspaceId, target.workspaceId);
   assert.equal(entry?.sourceUrl, source.sourceUrl);
   assert.equal(entry?.sourceTitle, source.sourceTitle);
-  const reply = await bindReply(t, rt, endpoint, tokens, 'reply', target);
+  assert.equal(fs.existsSync(path.join(rt.profile, 'knowledge')), false, 'nothing is saved in the profile');
+  assert.match(fs.readFileSync(path.join(folder, 'knowledge', 'index.md'), 'utf8'), /リリース手順/);
+  const reply = await bindReply(t, rt, endpoint, tokens, 'reply', target, folder);
   assert.deepEqual(await reply.search(), [defined(entry, 'saved entry').id]);
   assert.ok(!(await reply.client.listTools()).tools.some(tool => tool.name === 'knowledge__save'));
 });

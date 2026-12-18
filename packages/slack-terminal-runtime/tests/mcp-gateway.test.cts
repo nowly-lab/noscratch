@@ -13,7 +13,7 @@ import type { PendingSend, ReplyBinding } from '../src/types.cjs';
 import type { DispatchCall } from '../src/provider-dispatch.cjs';
 import type { GatewayPending, McpGatewayOptions } from '../src/mcp-gateway.mjs' with { 'resolution-mode': 'import' };
 import { createAttachments, type PendingAttachment } from '../src/attachments.cjs';
-import { createKnowledgeStore, knowledgeDirectory, KNOWLEDGE_MESSAGES } from '../src/knowledge.cjs';
+import { createKnowledgeStore, knowledgeDirectory, knowledgeStores, KNOWLEDGE_MESSAGES } from '../src/knowledge.cjs';
 import type { KnowledgeDraft } from '../src/knowledge-contracts.cjs';
 // The harness is a provider double without lifecycle; delegate lazily so tests may swap its connect.
 const ToolText = z.looseObject({ content: z.array(z.looseObject({ type: z.string(), text: z.string() })).min(1) });
@@ -398,7 +398,17 @@ test('knowledge tools read only the bound provider and workspace, even when the 
     await store.save(draft('デプロイ 別ワークスペース', 'slack', 'T999999')),
     await store.save(draft('デプロイ ワークスペースなし', 'slack', null)),
   ];
-  const h = await setup(t, { knowledge: store });
+  // Each reply reads the knowledge of its own working folder: session-A's is `profile`.
+  const elsewhere = fs.mkdtempSync(path.join(os.tmpdir(), 'gateway-knowledge-elsewhere-'));
+  t.after(() => fs.rmSync(elsewhere, { recursive: true, force: true }));
+  const folders: Record<string, string> = { 'session-A': profile, 'session-B': elsewhere };
+  const stores = knowledgeStores();
+  const h = await setup(t, { knowledge: folder => stores.at(folder), replyFolder: id => folders[id] ?? null });
+  for (const [id, expected] of [['session-B', 0], ['session-C', 0]] as const) {
+    const { client: other } = await h.connect(h.issue(id).token);
+    assert.equal(KnowledgeList.parse(toolJson(await other.callTool({ name: 'knowledge__search', arguments: {} }))).entries.length, expected, id);
+    assert.equal(KnowledgeFailed.parse(toolJson(await other.callTool({ name: 'knowledge__read', arguments: { id: own.entry.id } }))).code, 'KNOWLEDGE_NOT_FOUND', id);
+  }
   const { client } = await h.connect(h.issue('session-A').token);
   assert.deepEqual((await client.listTools()).tools.map(x => x.name), ['slack__read_thread', 'slack__send_message', 'knowledge__search', 'knowledge__read']);
   const all = KnowledgeList.parse(toolJson(await client.callTool({ name: 'knowledge__search', arguments: {} })));
@@ -429,7 +439,7 @@ test('a knowledge session lists knowledge__save instead of send tools, and its s
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'gateway-knowledge-save-'));
   t.after(() => fs.rmSync(profile, { recursive: true, force: true }));
   const p = pendingDouble();
-  const h = await setup(t, { pending: p.pending, knowledge: createKnowledgeStore({ folder: profile }), knowledgeSession: id => id === 'knowledge-A' });
+  const h = await setup(t, { pending: p.pending, knowledge: folder => createKnowledgeStore({ folder }), replyFolder: () => profile, knowledgeSession: id => id === 'knowledge-A' });
   const { client } = await h.connect(h.issue('knowledge-A').token);
   assert.deepEqual((await client.listTools()).tools.map(x => x.name), ['slack__read_thread', 'knowledge__search', 'knowledge__read', 'knowledge__save']);
   const refused = await client.callTool({ name: 'slack__send_message', arguments: { operationId: 'o', text: 'draft' } });

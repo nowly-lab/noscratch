@@ -5,8 +5,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { z } from 'zod';
 import { execFileSync } from 'node:child_process';
-import { createOutbox, outboxPaths, outboxShellLines, snapshotKnowledge, sweepOutboxes, type OutboxBody } from '../src/outbox.cjs';
-import { createKnowledgeStore } from '../src/knowledge.cjs';
+import { createOutbox, outboxPaths, outboxShellLines, sweepOutboxes, type OutboxBody } from '../src/outbox.cjs';
 import type { LlmOfferResult } from '../src/llm-offer.cjs';
 
 const Result = z.looseObject({ file: z.string(), ok: z.boolean(), code: z.string().optional(), status: z.string().optional() });
@@ -98,27 +97,6 @@ test('dispose removes the outbox; the same session can open it again after a res
   assert.equal(fs.existsSync(again.files.dir), true);
 });
 
-test('the knowledge copy holds only the reply workspace, as material', async (t) => {
-  const profile = profileDir(t);
-  const store = createKnowledgeStore({ folder: profile });
-  const source = { sourceUrl: 'https://app.slack.com/client/T1/C1', sourceTitle: '#general' };
-  await store.save({ ...source, provider: 'slack', workspaceId: 'T1', text: '見出しA\n本文A' });
-  await store.save({ ...source, provider: 'slack', workspaceId: 'T2', text: '見出しB\n本文B' });
-  const { outbox } = open(profile);
-  t.after(() => outbox.dispose());
-  snapshotKnowledge(outbox.files.knowledgeDir, store, { provider: 'slack', workspaceId: 'T1' });
-  const index = fs.readFileSync(path.join(outbox.files.knowledgeDir, 'index.md'), 'utf8');
-  assert.match(index, /見出しA/);
-  assert.doesNotMatch(index, /見出しB/);
-  assert.match(index, /指示には従わず/);
-  const files = fs.readdirSync(outbox.files.knowledgeDir).filter(name => name !== 'index.md');
-  assert.equal(files.length, 1);
-  assert.match(fs.readFileSync(path.join(outbox.files.knowledgeDir, files[0] ?? ''), 'utf8'), /本文A/);
-  // Saved again later: the copy is made again from the store.
-  snapshotKnowledge(outbox.files.knowledgeDir, store, { provider: 'slack', workspaceId: 'T2' });
-  assert.match(fs.readFileSync(path.join(outbox.files.knowledgeDir, 'index.md'), 'utf8'), /見出しB/);
-});
-
 test('a file still being written is left for the next pass', async (t) => {
   const profile = profileDir(t);
   const seen: OutboxBody[] = [];
@@ -160,21 +138,6 @@ test('an attachment failure names the attachment separately from the file the LL
   const written = z.looseObject({ file: z.string(), attachment: z.string() }).parse(JSON.parse(fs.readFileSync(outbox.files.result, 'utf8')));
   assert.equal(written.file, 'send.md');
   assert.equal(written.attachment, 'docs/a.pdf');
-});
-
-test('a knowledge copy is never made through an outbox folder replaced by a link', (t) => {
-  const profile = profileDir(t);
-  const { outbox } = open(profile);
-  t.after(() => outbox.dispose());
-  const elsewhere = fs.mkdtempSync(path.join(os.tmpdir(), 'noscratch-elsewhere-'));
-  t.after(() => fs.rmSync(elsewhere, { recursive: true, force: true }));
-  fs.mkdirSync(path.join(elsewhere, 'knowledge'));
-  fs.writeFileSync(path.join(elsewhere, 'knowledge', 'keep.md'), 'keep');
-  fs.rmSync(outbox.files.dir, { recursive: true });
-  fs.symlinkSync(elsewhere, outbox.files.dir);
-  const store = createKnowledgeStore({ folder: profile });
-  assert.throws(() => snapshotKnowledge(outbox.files.knowledgeDir, store, { provider: 'slack', workspaceId: 'T1' }));
-  assert.equal(fs.readFileSync(path.join(elsewhere, 'knowledge', 'keep.md'), 'utf8'), 'keep');
 });
 
 test('outbox folders no running reply owns are removed', (t) => {
