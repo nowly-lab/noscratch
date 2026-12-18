@@ -377,7 +377,7 @@ test("knowledge list and show read the saved knowledge offline, unscoped entries
   assert.equal(empty.code, 0);
   assert.deepEqual(entriesOf(empty), []);
   let clock = 1_800_000_000_000;
-  const store = createKnowledgeStore({ profile, now: () => (clock += 1000) });
+  const store = createKnowledgeStore({ folder: profile, now: () => (clock += 1000) });
   const scoped = (await store.save({ provider: "slack", workspaceId: "T000001", text: "リリース手順\n1. タグを打つ", sourceUrl: "https://app.slack.com/client/T000001/C000001", sourceTitle: "general" })).entry;
   const unscoped = (await store.save({ provider: "gmail", workspaceId: null, text: "署名なしのメモ", sourceUrl: "https://mail.google.com/mail/u/0/", sourceTitle: "受信トレイ" })).entry;
 

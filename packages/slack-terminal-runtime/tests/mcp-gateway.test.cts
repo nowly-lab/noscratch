@@ -387,7 +387,7 @@ const toolJson = (result: object): unknown => {
 test('knowledge tools read only the bound provider and workspace, even when the provider catalog fails', async t => {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'gateway-knowledge-'));
   t.after(() => fs.rmSync(profile, { recursive: true, force: true }));
-  const store = createKnowledgeStore({ profile });
+  const store = createKnowledgeStore({ folder: profile });
   const draft = (text: string, provider: KnowledgeDraft['provider'], workspaceId: string | null): KnowledgeDraft =>
     ({ provider, workspaceId, text, sourceUrl: `https://example.invalid/${encodeURIComponent(text)}`, sourceTitle: `出典 ${text}` });
   // The bound target is slack / T000001.
@@ -429,7 +429,7 @@ test('a knowledge session lists knowledge__save instead of send tools, and its s
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'gateway-knowledge-save-'));
   t.after(() => fs.rmSync(profile, { recursive: true, force: true }));
   const p = pendingDouble();
-  const h = await setup(t, { pending: p.pending, knowledge: createKnowledgeStore({ profile }), knowledgeSession: id => id === 'knowledge-A' });
+  const h = await setup(t, { pending: p.pending, knowledge: createKnowledgeStore({ folder: profile }), knowledgeSession: id => id === 'knowledge-A' });
   const { client } = await h.connect(h.issue('knowledge-A').token);
   assert.deepEqual((await client.listTools()).tools.map(x => x.name), ['slack__read_thread', 'knowledge__search', 'knowledge__read', 'knowledge__save']);
   const refused = await client.callTool({ name: 'slack__send_message', arguments: { operationId: 'o', text: 'draft' } });

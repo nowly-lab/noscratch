@@ -131,7 +131,7 @@ ${JSON.stringify(context)}`;
 
 ${JSON.stringify(context)}`;
 }
-export function createReplyManager({ manager, userData, chooseDirectory, defaultDirectory, temporaryDirectory = path.join(os.tmpdir(), 'noscratch-workspaces'), resolveCapture, checkLlm, now = Date.now, directory = createReplyDirectory(), knowledge = createKnowledgeStore({ profile: userData }), toolMode = 'mcp' }: ReplyManagerOptions) {
+export function createReplyManager({ manager, userData, chooseDirectory, defaultDirectory, temporaryDirectory = path.join(os.tmpdir(), 'noscratch-workspaces'), resolveCapture, checkLlm, now = Date.now, directory = createReplyDirectory(), knowledge = createKnowledgeStore({ folder: userData }), toolMode = 'mcp' }: ReplyManagerOptions) {
   const preferences=createReplyPreferences({profile:userData});
   const listeners = new Set<(event: ServerEvent) => void>();
   const publish = (event: ManagementEvent) => {

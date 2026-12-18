@@ -136,7 +136,7 @@ test('a knowledge LLM saves only on 保存, into its own workspace, and a reply 
   const names = (await client.listTools()).tools.map(tool => tool.name);
   assert.ok(names.includes('knowledge__save'));
   assert.ok(!names.includes('slack__send_message'));
-  const store = createKnowledgeStore({ profile: rt.profile });
+  const store = createKnowledgeStore({ folder: rt.profile });
   assert.equal(ToolText.parse(await client.callTool({ name: 'knowledge__save', arguments: { operationId: 'o', text: 'リリース手順\n補足: 金曜は避ける' } })).isError, false);
   assert.deepEqual(store.search({}), [], 'nothing is saved before 保存');
   const listed = rt.replyControl.list();

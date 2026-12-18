@@ -100,7 +100,7 @@ test('dispose removes the outbox; the same session can open it again after a res
 
 test('the knowledge copy holds only the reply workspace, as material', async (t) => {
   const profile = profileDir(t);
-  const store = createKnowledgeStore({ profile });
+  const store = createKnowledgeStore({ folder: profile });
   const source = { sourceUrl: 'https://app.slack.com/client/T1/C1', sourceTitle: '#general' };
   await store.save({ ...source, provider: 'slack', workspaceId: 'T1', text: '見出しA\n本文A' });
   await store.save({ ...source, provider: 'slack', workspaceId: 'T2', text: '見出しB\n本文B' });
@@ -172,7 +172,7 @@ test('a knowledge copy is never made through an outbox folder replaced by a link
   fs.writeFileSync(path.join(elsewhere, 'knowledge', 'keep.md'), 'keep');
   fs.rmSync(outbox.files.dir, { recursive: true });
   fs.symlinkSync(elsewhere, outbox.files.dir);
-  const store = createKnowledgeStore({ profile });
+  const store = createKnowledgeStore({ folder: profile });
   assert.throws(() => snapshotKnowledge(outbox.files.knowledgeDir, store, { provider: 'slack', workspaceId: 'T1' }));
   assert.equal(fs.readFileSync(path.join(elsewhere, 'knowledge', 'keep.md'), 'utf8'), 'keep');
 });

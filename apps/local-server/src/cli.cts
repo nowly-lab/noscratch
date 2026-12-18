@@ -287,10 +287,10 @@ function knowledgeCommand(profile: string, args: string[], write: (value: object
   let run: () => object;
   if (subcommand === "list" && (rest.length === 0 || (rest.length === 2 && rest[0] === "--query" && rest[1] !== undefined))) {
     const query = rest[1];
-    run = () => ({ directory: knowledgeDirectory(profile), entries: createKnowledgeStore({ profile }).search({ limit: 2000, ...(query === undefined ? {} : { query }) }).map(knowledgeView) });
+    run = () => ({ directory: knowledgeDirectory(profile), entries: createKnowledgeStore({ folder: profile }).search({ limit: 2000, ...(query === undefined ? {} : { query }) }).map(knowledgeView) });
   } else if (subcommand === "show" && rest.length === 1 && rest[0] !== undefined) {
     const id = rest[0];
-    run = () => { const { text, ...entry } = createKnowledgeStore({ profile }).read(id); return { entry: { ...knowledgeView(entry), text } }; };
+    run = () => { const { text, ...entry } = createKnowledgeStore({ folder: profile }).read(id); return { entry: { ...knowledgeView(entry), text } }; };
   } else throw invalidArgument("Usage: slack-terminal knowledge list [--query <text>]|knowledge show <id> [--profile <absolute-path>]");
   let value: object;
   try { value = run(); }

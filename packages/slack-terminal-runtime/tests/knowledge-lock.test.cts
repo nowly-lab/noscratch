@@ -16,7 +16,7 @@ function fixture(t: TestContext, fs?: FileSystem) {
   t.after(() => nodeFs.rmSync(profile, { recursive: true, force: true }));
   const dir = knowledgeDirectory(profile), lock = path.join(dir, '.lock');
   nodeFs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-  const store = createKnowledgeStore({ profile, lockTimeoutMs: 100, ...(fs ? { fs } : {}) });
+  const store = createKnowledgeStore({ folder: profile, lockTimeoutMs: 100, ...(fs ? { fs } : {}) });
   return { profile, dir, lock, store };
 }
 const draft = (text: string): KnowledgeDraft =>
@@ -154,7 +154,7 @@ test('L10: a new lock created while a dead one is being reclaimed survives the r
       }
     },
   };
-  const store = createKnowledgeStore({ profile, lockTimeoutMs: 100, fs });
+  const store = createKnowledgeStore({ folder: profile, lockTimeoutMs: 100, fs });
   assert.equal(await rejectsWith(() => store.save(draft('本文'))), 'KNOWLEDGE_BUSY');
   assert.equal(raced, true);
   assert.equal(JSON.parse(nodeFs.readFileSync(path.join(lock, 'owner.json'), 'utf8')).token, 'new-owner');

@@ -119,7 +119,7 @@ export async function createRuntime({
     pending.discard(event.sessionId);
   });
   // One knowledge store: the extension saves through the manager, the reply LLM reads through the gateway.
-  const knowledge = createKnowledgeStore({ profile });
+  const knowledge = createKnowledgeStore({ folder: profile });
   const manager = createReplyManager({
     manager: base,
     toolMode,
