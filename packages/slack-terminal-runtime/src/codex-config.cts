@@ -26,9 +26,13 @@ const checkCredential = (mcp: Partial<McpCredential> | undefined): { endpoint: s
   if (!/^http:\/\/127\.0\.0\.1:\d+\/mcp$/.test(endpoint) || !/^[a-f0-9]{64}$/.test(token)) throw fail();
   return { endpoint, token };
 };
-// Every inherited MCP server is disabled; only the reply's own server stays.
-const isolatingArgs = (inherited: unknown[], endpoint: string): string[] => {
-  const args = inherited.flatMap(server => {
+// Noscratch uses no hooks, and Codex turns them on by default: every reply turns them off.
+const HOOKS_OFF = ['-c', 'features.hooks=false'];
+// No-MCP mode (tool-mode.cts) also turns off apps and plugins, which bring MCP tools of their own.
+const NO_MCP_FEATURES = [...HOOKS_OFF, '-c', 'features.apps=false', '-c', 'features.plugins=false'];
+// Every inherited MCP server is disabled.
+const disablingArgs = (inherited: unknown[]): string[] =>
+  inherited.flatMap(server => {
     const name = prop(server, 'name');
     if (typeof name !== 'string' || !/^[A-Za-z0-9_-]+$/.test(name)) throw fail();
     const transport = prop(prop(server, 'transport'), 'type');
@@ -40,8 +44,20 @@ const isolatingArgs = (inherited: unknown[], endpoint: string): string[] => {
       `mcp_servers.${name}={${transport === 'stdio' ? 'command="/usr/bin/false"' : 'url="http://127.0.0.1:9/disabled"'},enabled=false}`,
     ];
   });
-  args.push('-c', `mcp_servers.noscratch={url=${JSON.stringify(endpoint)},bearer_token_env_var="${TOKEN_ENV}",enabled=true}`);
-  return args;
+// Only the reply's own server stays.
+const isolatingArgs = (inherited: unknown[], endpoint: string): string[] => [
+  ...disablingArgs(inherited),
+  '-c', `mcp_servers.noscratch={url=${JSON.stringify(endpoint)},bearer_token_env_var="${TOKEN_ENV}",enabled=true}`,
+  ...HOOKS_OFF,
+];
+const noMcpArgs = (inherited: unknown[]): string[] => [...disablingArgs(inherited), ...NO_MCP_FEATURES];
+const checkNone = (effective: unknown[]): void => {
+  if (effective.some(server => prop(server, 'enabled'))) throw fail();
+};
+const withoutToken = <E extends Record<string, string | undefined>>(env: E): E => {
+  const copy = { ...env };
+  delete copy[TOKEN_ENV];
+  return copy;
 };
 const checkEffective = (effective: unknown[], endpoint: string): void => {
   const enabled = effective.filter(server => prop(server, 'enabled'));
@@ -80,6 +96,36 @@ export async function createCodexMcpConfigAsync<E extends Record<string, string 
   } catch {
     throw fail();
   }
+}
+export type CodexNoMcpOptions<E extends Record<string, string | undefined>> = { executable?: string; cwd?: string; env: E };
+// No-MCP mode: every MCP server off and none added, hooks, apps and plugins off; checked the same way.
+export function createCodexNoMcpConfig<E extends Record<string, string | undefined>>({ executable = 'codex', cwd, env }: CodexNoMcpOptions<E>): { args: string[]; env: E } {
+  try {
+    const clean = withoutToken(env);
+    const inspect: Inspect<unknown[]> = args => parseServers(execFileSync(executable, listArgs(args), { cwd, env: clean, timeout: 5000, maxBuffer: 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] }).toString());
+    const args = noMcpArgs(inspect([]));
+    checkNone(inspect(args));
+    return { args, env: clean };
+  } catch {
+    throw fail();
+  }
+}
+export async function createCodexNoMcpConfigAsync<E extends Record<string, string | undefined>>({ executable = 'codex', cwd, env }: CodexNoMcpOptions<E>): Promise<{ args: string[]; env: E }> {
+  try {
+    const clean = withoutToken(env);
+    const inspect: Inspect<Promise<unknown[]>> = args => new Promise((resolve, reject) => execFile(executable, listArgs(args), { cwd, env: clean, timeout: 5000, maxBuffer: 1024 * 1024 }, (error, stdout) => {
+      if (error) reject(error); else { try { resolve(parseServers(stdout)); } catch (parseError) { reject(parseError); } }
+    }));
+    const args = noMcpArgs(await inspect([]));
+    checkNone(await inspect(args));
+    return { args, env: clean };
+  } catch {
+    throw fail();
+  }
+}
+// The app server's own resolved config: no MCP server enabled and hooks not on.
+export function assertCodexNoMcp(config: unknown): void {
+  if (enabledServers(prop(config, 'mcp_servers')).length !== 0 || prop(prop(config, 'features'), 'hooks') === true) throw fail();
 }
 export function assertCodexMcpIsolation(config: unknown, endpoint: string | undefined): void {
   const enabled = enabledServers(prop(config, 'mcp_servers'));

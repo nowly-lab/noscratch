@@ -2,7 +2,7 @@ import { spawn, execFile, type ChildProcess } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import WebSocket from 'ws';
-import {createCodexMcpConfig,createCodexMcpConfigAsync,assertCodexMcpIsolation,type CodexMcpConfig} from './codex-config.cjs';
+import {createCodexMcpConfig,createCodexMcpConfigAsync,assertCodexMcpIsolation,createCodexNoMcpConfig,createCodexNoMcpConfigAsync,assertCodexNoMcp} from './codex-config.cjs';
 import { loadPtySpawn } from './owned-children.cjs';
 import { errorMessage } from './errors.cjs';
 import type { Activity, Disposable, Pty, PtyExit, PtyOptions, SpawnPty } from './types.cjs';
@@ -105,7 +105,7 @@ export function spawnCodexProcess(prompt: string, options: PtyOptions, spawnPty:
     const failures = finish(code);
     if (failures.length) console.error('[noscratch-runtime] Codex cleanup incomplete', new AggregateError(failures));
   }
-  const startBackend = (configured: CodexMcpConfig<PtyOptions['env']>): Started => {
+  const startBackend = (configured: { args: string[]; env: PtyOptions['env'] }): Started => {
     const env: PtyOptions['env'] = {...configured.env}; delete env.ELECTRON_RUN_AS_NODE;
     const backend = spawn(executable, [...configured.args,...policy,'app-server', '--listen', endpoint], {cwd:options.cwd, env, stdio:['ignore','ignore','ignore']});
     backend.on('error',()=>{if(!backend.pid){backendExited=true;clearTimeout(forceBackend);backendDone();}if(!stopped){failed=true;emit('\r\nCodexを起動できません。CLIのインストールを確認してください。\r\n');finishFromEvent(1);}});
@@ -114,9 +114,14 @@ export function spawnCodexProcess(prompt: string, options: PtyOptions, spawnPty:
     return started;
   };
   const configuration = { executable, cwd: options.cwd, env: options.env, mcp: options.mcp };
+  // No-MCP mode (tool-mode.cts): no MCP server at all, hooks, apps and plugins off; the reply writes
+  // its text to its outbox with its own shell instead.
+  const noMcp = !!options.outbox && !options.mcp;
+  const configure = () => noMcp ? createCodexNoMcpConfig(configuration) : createCodexMcpConfig(configuration);
+  const configureAsync = () => noMcp ? createCodexNoMcpConfigAsync(configuration) : createCodexMcpConfigAsync(configuration);
   // A new reply checks its MCP isolation right away, so a refusal reaches the person as an error.
   // A resumed reply (many start at once after a restart) checks it without blocking the service.
-  if (!resuming) startBackend(createCodexMcpConfig(configuration));
+  if (!resuming) startBackend(configure());
   const rpc = (method: string, params: object) => new Promise<unknown>((resolve,reject)=>{
     const id=++seq;
     const timer=setTimeout(()=>{requests.delete(id);reject(Error('Codex response timeout'));},20000);
@@ -124,7 +129,7 @@ export function spawnCodexProcess(prompt: string, options: PtyOptions, spawnPty:
   });
   const ready = (async()=>{
     if (!started) {
-      const configured = await createCodexMcpConfigAsync(configuration);
+      const configured = await configureAsync();
       // Stopped while the check ran: no app server may start for a reply that is gone.
       if (stopped) throw Error('Codex stopped');
       startBackend(configured);
@@ -183,7 +188,8 @@ export function spawnCodexProcess(prompt: string, options: PtyOptions, spawnPty:
     ws.send(JSON.stringify({method:'initialized',params:{}}));
     const resolvedConfig=await rpc('config/read',{includeLayers:false,cwd:options.cwd});
     if (resolvedConfig === null || resolvedConfig === undefined) throw TypeError('Invalid Codex config');
-    assertCodexMcpIsolation(prop(resolvedConfig,'config'),options.mcp?.endpoint);
+    if (noMcp) assertCodexNoMcp(prop(resolvedConfig,'config'));
+    else assertCodexMcpIsolation(prop(resolvedConfig,'config'),options.mcp?.endpoint);
     if(stopped)throw Error('Codex stopped');
     const owned=spawnPty(executable,[...configuredArgs,...(resuming
       ? ['resume','--remote',endpoint,'--no-alt-screen','-C',options.cwd,resuming]
