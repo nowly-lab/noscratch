@@ -41,4 +41,9 @@ test('the no-MCP knowledge prompt writes knowledge.md and has no tool', () => {
   assert.ok(prompt.includes(`${O}/knowledge.md`));
   assert.ok(prompt.includes(`${O}/result.json`));
   assert.match(prompt, /「保存」を押してください/);
+  // result.json reports a knowledge draft as AWAITING_KNOWLEDGE_SAVE (llm-offer.cts), a send as AWAITING_USER_CONFIRMATION.
+  assert.ok(prompt.includes('AWAITING_KNOWLEDGE_SAVE'));
+  assert.ok(!prompt.includes('AWAITING_USER_CONFIRMATION'));
+  assert.ok(replyPrompt(contexts.slack, roles, 'files').includes('AWAITING_USER_CONFIRMATION'));
+  assert.ok(replyPrompt(contexts.x, roles, 'files').includes('AWAITING_USER_CONFIRMATION'));
 });
