@@ -4097,14 +4097,20 @@
       "id": "kn-outbox-read-command",
       "type": "command",
       "domain": "knowledge",
-      "text": "送り箱に写した同じワークスペースのナレッジを Read・Grep で読む（MCP なしモード）",
+      "text": "作業フォルダーの knowledge/index.md と entries/ を Read・Grep で読む（MCP なしモード）",
       "evidence": [
         {
-          "path": "packages/slack-terminal-runtime/src/outbox.cts",
-          "symbol": "snapshotKnowledge",
+          "path": "packages/slack-terminal-runtime/src/knowledge.cts",
+          "symbol": "renderKnowledgeIndexMarkdown",
+          "role": "rule"
+        },
+        {
+          "path": "packages/slack-terminal-runtime/src/replies.cts",
+          "symbol": "filesKnowledge",
           "role": "rule"
         }
-      ]
+      ],
+      "changed": true
     },
     {
       "id": "nomcp-read-hotspot",
