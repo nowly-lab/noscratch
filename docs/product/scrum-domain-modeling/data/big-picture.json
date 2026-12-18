@@ -649,8 +649,7 @@
           "role": "ui"
         }
       ],
-      "note": "メッセージごとのアイコンだけのボタン（ターミナルにきらめき）。名前「自分のLLMで安全に送信」はマウスを乗せたときの表示と読み上げに出す。X は種類が複数あるため、アイコンに「リプライ」「引用」「ポスト」を添える。",
-      "changed": true
+      "note": "メッセージごとのアイコンだけのボタン（ターミナルにきらめき）。名前「自分のLLMで安全に送信」はマウスを乗せたときの表示と読み上げに出す。X は種類が複数あるため、アイコンに「リプライ」「引用」「ポスト」を添える。"
     },
     {
       "id": "start-event",
@@ -3690,8 +3689,7 @@
           "symbol": "knowledgeButton",
           "role": "entry"
         }
-      ],
-      "changed": true
+      ]
     },
     {
       "id": "kn-save-command",
@@ -3715,8 +3713,7 @@
           "symbol": "knowledgePrompt",
           "role": "rule"
         }
-      ],
-      "changed": true
+      ]
     },
     {
       "id": "kn-start-event",
@@ -3730,8 +3727,7 @@
           "symbol": "knowledgePrompt",
           "role": "entry"
         }
-      ],
-      "changed": true
+      ]
     },
     {
       "id": "kn-draft-actor",
@@ -3744,8 +3740,7 @@
           "symbol": "knowledge__save",
           "role": "entry"
         }
-      ],
-      "changed": true
+      ]
     },
     {
       "id": "kn-draft-command",
@@ -3764,8 +3759,7 @@
           "symbol": "offer",
           "role": "contract"
         }
-      ],
-      "changed": true
+      ]
     },
     {
       "id": "kn-pending-event",
@@ -3779,8 +3773,7 @@
           "symbol": "offer",
           "role": "entry"
         }
-      ],
-      "changed": true
+      ]
     },
     {
       "id": "kn-confirm-view",
@@ -3793,15 +3786,13 @@
           "symbol": "SendBar",
           "role": "ui"
         }
-      ],
-      "changed": true
+      ]
     },
     {
       "id": "kn-confirm-actor",
       "type": "actor",
       "domain": "knowledge",
-      "text": "Mac アプリの利用者",
-      "changed": true
+      "text": "Mac アプリの利用者"
     },
     {
       "id": "kn-confirm-command",
@@ -3815,8 +3806,7 @@
           "symbol": "saveKnowledge",
           "role": "entry"
         }
-      ],
-      "changed": true
+      ]
     },
     {
       "id": "kn-review-hotspot",
@@ -3826,8 +3816,7 @@
       "attach": {
         "to": "kn-confirm-command",
         "pos": "below-right"
-      },
-      "changed": true
+      }
     },
     {
       "id": "kn-aggregate",
@@ -3961,6 +3950,204 @@
         "to": "kn-save-command",
         "pos": "below"
       }
+    },
+    {
+      "id": "nomcp-actor",
+      "type": "actor",
+      "domain": "setup",
+      "text": "会社の決まりで MCP と hooks を使えない利用者",
+      "changed": true
+    },
+    {
+      "id": "nomcp-command",
+      "type": "command",
+      "domain": "setup",
+      "text": "開発モードを MCP なしで起動する（npx -y github:nowly-lab/noscratch -- --no-mcp）",
+      "evidence": [
+        {
+          "path": "apps/desktop/dev-terminal.mts",
+          "symbol": "noMcp",
+          "role": "entry"
+        }
+      ],
+      "changed": true
+    },
+    {
+      "id": "nomcp-event",
+      "type": "event",
+      "domain": "setup",
+      "phase": "prepare",
+      "text": "サービスが MCP なしモードで起動した（動いているサービスが別のモードなら起動し直した）",
+      "evidence": [
+        {
+          "path": "apps/desktop/dev-service.mts",
+          "symbol": "serviceSourceHash",
+          "role": "rule"
+        }
+      ],
+      "changed": true
+    },
+    {
+      "id": "nomcp-policy",
+      "type": "policy",
+      "domain": "reply",
+      "text": "MCP なしモードで返信・ナレッジの LLM を起動するときは",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/tool-mode.cts",
+          "symbol": "toolMode",
+          "role": "rule"
+        }
+      ],
+      "changed": true,
+      "execution": "sync"
+    },
+    {
+      "id": "nomcp-launch-command",
+      "type": "command",
+      "domain": "reply",
+      "text": "MCP サーバーを 1 つも渡さず hooks を切って LLM を起動する（書けるのは送り箱のファイルだけ）",
+      "note": "Claude Code: --strict-mcp-config で --mcp-config なし、disableAllHooks、--tools Read,Glob,Grep,Write、--add-dir <送り箱>、--allowedTools に Edit(//<送り箱>/send.md) と Edit(//<送り箱>/knowledge.md) だけ、--permission-mode dontAsk。Codex: 継承した MCP サーバーをすべて無効にし noscratch も足さない、--disable hooks/apps/plugins、起動後の config/read で有効な MCP が 0 個・hooks が false でなければ起動しない。",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/claude-process.cts",
+          "symbol": "spawnClaudeProcess",
+          "role": "entry"
+        },
+        {
+          "path": "packages/slack-terminal-runtime/src/codex-config.cts",
+          "symbol": "createCodexNoMcpConfig",
+          "role": "entry"
+        }
+      ],
+      "changed": true
+    },
+    {
+      "id": "nomcp-launch-event",
+      "type": "event",
+      "domain": "reply",
+      "phase": "start",
+      "text": "MCP なしで返信 LLM を起動した",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/claude-process.cts",
+          "symbol": "spawnClaudeProcess",
+          "role": "entry"
+        }
+      ],
+      "changed": true
+    },
+    {
+      "id": "outbox-aggregate",
+      "type": "aggregate",
+      "domain": "send",
+      "text": "送り箱（会話ごとの専用フォルダー）",
+      "invariants": [
+        "場所はプロファイルの outbox/<セッションID>、フォルダーは 0700",
+        "LLM が書けるのは send.md（返信本文）・attachments.txt（Slack の添付、1 行 1 パス）・knowledge.md（ナレッジ本文）だけ",
+        "サービスは書かれたファイルを読んで消し、MCP の道と同じ検査（本文の長さ・添付の場所と上限・送信中は断る）をして送信確認・保存確認に載せる",
+        "結果は result.json に書き、LLM はそれを読んで利用者に伝える",
+        "開始時に同じワークスペースのナレッジを knowledge/ に読み取り用として写す",
+        "セッションが消えたら送り箱も消す"
+      ],
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/outbox.cts",
+          "symbol": "createOutbox",
+          "role": "rule"
+        }
+      ],
+      "changed": true
+    },
+    {
+      "id": "outbox-command",
+      "type": "command",
+      "domain": "send",
+      "text": "返信本文を送り箱の send.md に書く（MCP なしモード）",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/outbox.cts",
+          "symbol": "createOutbox",
+          "role": "entry"
+        }
+      ],
+      "changed": true
+    },
+    {
+      "id": "outbox-event",
+      "type": "event",
+      "domain": "send",
+      "phase": "send",
+      "text": "送り箱の本文を送信確認に載せた",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/llm-offer.cts",
+          "symbol": "offerLlmCall",
+          "role": "rule"
+        }
+      ],
+      "changed": true
+    },
+    {
+      "id": "kn-outbox-command",
+      "type": "command",
+      "domain": "knowledge",
+      "text": "ナレッジ案を送り箱の knowledge.md に書く（MCP なしモード）",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/outbox.cts",
+          "symbol": "createOutbox",
+          "role": "entry"
+        }
+      ],
+      "changed": true
+    },
+    {
+      "id": "kn-outbox-read-command",
+      "type": "command",
+      "domain": "knowledge",
+      "text": "送り箱に写した同じワークスペースのナレッジを Read・Grep で読む（MCP なしモード）",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/outbox.cts",
+          "symbol": "snapshotKnowledge",
+          "role": "rule"
+        }
+      ],
+      "changed": true
+    },
+    {
+      "id": "nomcp-read-hotspot",
+      "type": "hotspot",
+      "domain": "reply",
+      "text": "MCP なしモードでは会話の続き（スレッドの追加読み取り）を LLM が取れず、最初に渡した文脈だけで書く",
+      "attach": {
+        "to": "nomcp-launch-command",
+        "pos": "below"
+      },
+      "changed": true
+    },
+    {
+      "id": "nomcp-codex-hotspot",
+      "type": "hotspot",
+      "domain": "reply",
+      "text": "Codex は今と同じ danger-full-access なので、書き込みを送り箱だけに絞れない（MCP と hooks は使わない）",
+      "attach": {
+        "to": "nomcp-launch-event",
+        "pos": "below"
+      },
+      "changed": true
+    },
+    {
+      "id": "nomcp-installed-hotspot",
+      "type": "hotspot",
+      "domain": "setup",
+      "text": "MCP なしモードは開発モード（npx）だけ。Homebrew・DMG で入れたアプリには切り替えがない",
+      "attach": {
+        "to": "nomcp-command",
+        "pos": "below"
+      },
+      "changed": true
     }
   ],
   "edges": [
@@ -5118,6 +5305,66 @@
       "from": "kn-pending-event",
       "to": "kn-confirm-view",
       "kind": "result"
+    },
+    {
+      "from": "nomcp-actor",
+      "to": "nomcp-command",
+      "kind": "flow"
+    },
+    {
+      "from": "nomcp-command",
+      "to": "nomcp-event",
+      "kind": "flow"
+    },
+    {
+      "from": "nomcp-event",
+      "to": "nomcp-policy",
+      "kind": "flow"
+    },
+    {
+      "from": "nomcp-policy",
+      "to": "nomcp-launch-command",
+      "kind": "flow"
+    },
+    {
+      "from": "nomcp-launch-command",
+      "to": "nomcp-launch-event",
+      "kind": "flow"
+    },
+    {
+      "from": "send-actor",
+      "to": "outbox-command",
+      "kind": "flow"
+    },
+    {
+      "from": "outbox-command",
+      "to": "outbox-aggregate",
+      "kind": "flow"
+    },
+    {
+      "from": "outbox-aggregate",
+      "to": "outbox-event",
+      "kind": "flow"
+    },
+    {
+      "from": "kn-draft-actor",
+      "to": "kn-outbox-command",
+      "kind": "flow"
+    },
+    {
+      "from": "kn-outbox-command",
+      "to": "outbox-aggregate",
+      "kind": "flow"
+    },
+    {
+      "from": "kn-refer-actor",
+      "to": "kn-outbox-read-command",
+      "kind": "flow"
+    },
+    {
+      "from": "kn-outbox-read-command",
+      "to": "kn-read-event",
+      "kind": "flow"
     }
   ],
   "phases": [

@@ -737,8 +737,7 @@
           "symbol": "KnowledgeEntry",
           "role": "contract"
         }
-      ],
-      "changed": true
+      ]
     },
     {
       "term": "ナレッジのインデックス",
@@ -789,8 +788,7 @@
           "symbol": "workspaceId",
           "role": "contract"
         }
-      ],
-      "changed": true
+      ]
     },
     {
       "term": "保存確認",
@@ -804,7 +802,6 @@
         "kn-confirm-command",
         "kn-pending-event"
       ],
-      "changed": true,
       "evidence": [
         {
           "path": "apps/desktop/terminal/SendBar.tsx",
@@ -812,6 +809,43 @@
           "role": "ui"
         }
       ]
+    },
+    {
+      "term": "MCP なしモード",
+      "meaning": "開発モードを --no-mcp で起動したときの返信・ナレッジの動き方。Noscratch が起動する LLM に MCP サーバーを 1 つも渡さず hooks も切り、本文は送り箱のファイルで受け取る。",
+      "code": [
+        "toolMode"
+      ],
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/tool-mode.cts",
+          "symbol": "toolMode",
+          "role": "rule"
+        }
+      ],
+      "nodes": [
+        "nomcp-command",
+        "nomcp-launch-command"
+      ],
+      "changed": true
+    },
+    {
+      "term": "送り箱",
+      "meaning": "MCP なしモードで LLM が返信本文やナレッジ本文を書く、会話ごとの専用フォルダー（プロファイルの outbox/<セッションID>）。サービスが読んで送信確認・保存確認に載せる。",
+      "code": [
+        "createOutbox"
+      ],
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/outbox.cts",
+          "symbol": "createOutbox",
+          "role": "rule"
+        }
+      ],
+      "nodes": [
+        "outbox-aggregate"
+      ],
+      "changed": true
     }
   ]
 }
