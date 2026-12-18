@@ -176,8 +176,6 @@ export function createOutbox({ profile, sessionId, onFile, debounceMs = 500 }: O
   };
 }
 
-// A read-only copy of the saved knowledge of one workspace, for an LLM that has no knowledge tool:
-
 // Removes every outbox folder of the profile that no running reply owns: one left by a crash, by a
 // reply that did not resume or by one of the other tool mode. Each may hold an unsent draft.
 export function sweepOutboxes(profile: string, live: ReadonlySet<string>): void {

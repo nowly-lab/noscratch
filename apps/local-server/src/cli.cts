@@ -291,7 +291,9 @@ function knowledgeCommand(argv: string[], write: (value: object) => void, stderr
   if (at !== -1) {
     const given = args[at + 1];
     if (given === undefined || !path.isAbsolute(given)) throw invalidArgument(KNOWLEDGE_USAGE);
-    folder = given;
+    // A path through a link (~/work, a moved profile) means the folder it leads to; one that does
+    // not resolve is kept, and the store refuses it.
+    try { folder = fs.realpathSync(given); } catch { folder = given; }
     args.splice(at, 2);
   }
   const [subcommand, ...rest] = args;

@@ -406,6 +406,11 @@ test("knowledge list and show read the saved knowledge offline, unscoped entries
     assert.deepEqual([value.id, value.text, value.workspaceId, value.savedAt], [entry.id, text, entry.workspaceId, new Date(entry.savedAt).toISOString()]);
   }
 
+  // A --folder given through a link (a moved profile, ~/work linked elsewhere) reads the real folder.
+  const link = path.join(fixture(t), "link");
+  fs.symlinkSync(folder, link);
+  assert.deepEqual(entriesOf(await command(profile, ["knowledge", "list", "--folder", link])).map((e) => e.id), [unscoped.id, scoped.id]);
+
   // Without --folder, the folder the command runs in.
   const before = process.cwd();
   process.chdir(folder);
