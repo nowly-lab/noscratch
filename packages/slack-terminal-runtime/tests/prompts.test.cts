@@ -4,7 +4,9 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { z } from 'zod';
 import { replyPrompt, knowledgePrompt } from '../src/replies.cjs';
-import { OUTBOX_PLACEHOLDER } from '../src/outbox.cjs';
+import { execFileSync } from 'node:child_process';
+import * as os from 'node:os';
+import { OUTBOX_PLACEHOLDER, OUTBOX_SHELL_PLACEHOLDER, createOutbox, outboxShellLines, type OutboxBody } from '../src/outbox.cjs';
 import { contexts, roles } from './fixtures/prompt-contexts.cjs';
 
 const saved = z.record(z.string(), z.string()).parse(JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures/prompts-mcp.json'), 'utf8')));
@@ -46,4 +48,41 @@ test('the no-MCP knowledge prompt writes knowledge.md and has no tool', () => {
   assert.ok(!prompt.includes('AWAITING_USER_CONFIRMATION'));
   assert.ok(replyPrompt(contexts.slack, roles, 'files').includes('AWAITING_USER_CONFIRMATION'));
   assert.ok(replyPrompt(contexts.x, roles, 'files').includes('AWAITING_USER_CONFIRMATION'));
+});
+
+// The command each files-mode prompt shows, filled the way the prompt says, and copied with the
+// indent a terminal copy adds, must write the file in zsh and bash.
+const fallback = (prompt: string, file: string) => {
+  const block = [...prompt.matchAll(/```\n([\s\S]*?)\n```/g)].map(match => match[1]!).find(text => text.includes(`"$noscratch_dir/${file}"`));
+  assert.ok(block, file);
+  return block;
+};
+
+test('every files-mode prompt shows a paste-ready command for when the file cannot be written', async (t) => {
+  const cases = [
+    [replyPrompt(contexts.slack, roles, 'files'), 'send.md', 'send'],
+    [replyPrompt(contexts.x, roles, 'files'), 'send.md', 'send'],
+    [replyPrompt(contexts.gmail, roles, 'files'), 'send.md', 'send'],
+    [knowledgePrompt(contexts.slack, '残したい内容', 'files'), 'knowledge.md', 'knowledge'],
+  ] as const;
+  const body = "It's 「確認」 $PATH `x` \\ !!\n2行目";
+  for (const [prompt, file, kind] of cases) {
+    const block = fallback(prompt, file);
+    assert.ok(block.startsWith(OUTBOX_SHELL_PLACEHOLDER), block);
+    assert.ok(prompt.includes("'\\''"), 'escape rule');
+    for (const shell of ['/bin/zsh', '/bin/bash']) {
+      const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'noscratch-prompt-'));
+      t.after(() => fs.rmSync(profile, { recursive: true, force: true }));
+      const seen: OutboxBody[] = [];
+      const outbox = createOutbox({ profile, sessionId: 'a1', debounceMs: 10_000, async onFile(b) { seen.push(b); return { ok: true, status: 'AWAITING_USER_CONFIRMATION' }; } });
+      t.after(() => outbox.dispose());
+      const filled = block.replace(OUTBOX_SHELL_PLACEHOLDER, outboxShellLines(outbox.files.dir)).replace('<本文>', body.replaceAll("'", "'\\''"));
+      execFileSync(shell, ['-c', filled.split('\n').map(line => `  ${line}`).join('\n')]);
+      await outbox.flush();
+      assert.deepEqual(seen, [{ kind, text: body, attachments: [] }], `${file} ${shell}`);
+    }
+  }
+  const slack = replyPrompt(contexts.slack, roles, 'files');
+  assert.ok(slack.includes('"$noscratch_dir/attachments.txt"'));
+  assert.ok(!replyPrompt(contexts.gmail, roles, 'files').includes('attachments.txt'));
 });

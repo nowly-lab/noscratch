@@ -4,7 +4,8 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { z } from 'zod';
-import { createOutbox, outboxPaths, snapshotKnowledge, sweepOutboxes, type OutboxBody } from '../src/outbox.cjs';
+import { execFileSync } from 'node:child_process';
+import { createOutbox, outboxPaths, outboxShellLines, snapshotKnowledge, sweepOutboxes, type OutboxBody } from '../src/outbox.cjs';
 import { createKnowledgeStore } from '../src/knowledge.cjs';
 import type { LlmOfferResult } from '../src/llm-offer.cjs';
 
@@ -197,4 +198,52 @@ test('the sweep never follows an outbox folder replaced by a link', (t) => {
   fs.symlinkSync(elsewhere, path.join(profile, 'outbox'));
   assert.throws(() => sweepOutboxes(profile, new Set()));
   assert.equal(fs.readFileSync(path.join(elsewhere, 'keep.md'), 'utf8'), 'keep');
+});
+
+// No-MCP fallback: when the LLM cannot write the file, the person pastes a command into their own
+// terminal. Copying from the LLM's terminal indents every line, so the command must survive that.
+const SHELLS = ['/bin/zsh', '/bin/bash'];
+const indent = (text: string) => text.split('\n').map(line => `  ${line}`).join('\n');
+const command = (dir: string, body: string, file = 'send.md') => `${outboxShellLines(dir)}\nprintf '%s' '\n${body.replaceAll("'", "'\\''")}\n' >| "$noscratch_dir/${file}"`;
+
+test('the shell lines set $noscratch_dir to the outbox in zsh and bash, in short lines', (t) => {
+  const base = profileDir(t);
+  for (const dir of [path.join(base, 'Application Support', "it's", 'outbox', SESSION), '/Users/someone/Library/Application Support/Noscratch/profile/outbox/' + SESSION]) {
+    const lines = outboxShellLines(dir);
+    assert.ok(lines
+    .split('\n').every((line: string) => line.length <= 60), lines);
+    for (const shell of SHELLS) assert.equal(execFileSync(shell, ['-c', `${indent(lines)}\nprintf %s "$noscratch_dir"`], { encoding: 'utf8' }), dir, shell);
+  }
+});
+
+test('a pasted command, indented by the copy, writes the body and the panel gets it unindented', async (t) => {
+  const body = "Don't miss it!  \n  価格は $HOME や `date` や \\n ではなく \"そのまま\"\n\n!! 最後の行 '";
+  for (const shell of SHELLS) {
+    const profile = profileDir(t);
+    const { outbox, seen } = open(profile);
+    t.after(() => outbox.dispose());
+    execFileSync(shell, ['-c', indent(command(outbox.files.dir, body))], { env: { ...process.env, HISTFILE: '/dev/null' } });
+    await outbox.flush();
+    assert.deepEqual(seen, [{ kind: 'send', text: body.replace(/ +$/gm, ''), attachments: [] }], shell);
+  }
+});
+
+test('a command for attachments and send, and one for knowledge, also work after an existing file (noclobber)', async (t) => {
+  const profile = profileDir(t);
+  const { outbox, seen } = open(profile);
+  t.after(() => outbox.dispose());
+  fs.writeFileSync(outbox.files.knowledge, 'old');
+  execFileSync('/bin/zsh', ['-c', `setopt noclobber\n${indent(command(outbox.files.dir, 'ナレッジ\n本文', 'knowledge.md'))}`]);
+  execFileSync('/bin/zsh', ['-c', `${indent(command(outbox.files.dir, 'report.pdf', 'attachments.txt'))}\n${indent(command(outbox.files.dir, '返信'))}`]);
+  await outbox.flush();
+  assert.deepEqual(seen, [{ kind: 'knowledge', text: 'ナレッジ\n本文', attachments: [] }, { kind: 'send', text: '返信', attachments: ['report.pdf'] }]);
+});
+
+test('text the LLM wrote itself keeps its own indentation', async (t) => {
+  const profile = profileDir(t);
+  const { outbox, seen } = open(profile);
+  t.after(() => outbox.dispose());
+  fs.writeFileSync(outbox.files.send, '一覧\n  - 項目\n');
+  await outbox.flush();
+  assert.equal(seen[0]?.text, '一覧\n  - 項目');
 });

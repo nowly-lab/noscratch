@@ -28,6 +28,9 @@ export type OutboxOptions = {
 // The prompt is written before the session (and so its outbox) has an id: it names the outbox with
 // this placeholder, which the session replaces with the real folder before starting the LLM.
 export const OUTBOX_PLACEHOLDER = '{{NOSCRATCH_OUTBOX}}';
+// When the LLM cannot write the file, it shows a command the person pastes into their own terminal.
+// This placeholder becomes the lines that set $noscratch_dir to the outbox (outboxShellLines).
+export const OUTBOX_SHELL_PLACEHOLDER = '{{NOSCRATCH_OUTBOX_SHELL}}';
 const MAX_BYTES = 1024 * 1024;
 const MAX_ATTACHMENT_LIST_BYTES = 64 * 1024;
 const SESSION_ID = /^[A-Za-z0-9-]{1,64}$/;
@@ -38,6 +41,25 @@ export function outboxPaths(profile: string, sessionId: string): OutboxFiles {
   if (!SESSION_ID.test(sessionId)) throw Error('Invalid outbox session');
   const dir = path.join(fs.realpathSync(profile), 'outbox', sessionId);
   return { dir, send: path.join(dir, 'send.md'), attachments: path.join(dir, 'attachments.txt'), knowledge: path.join(dir, 'knowledge.md'), result: path.join(dir, 'result.json'), knowledgeDir: path.join(dir, 'knowledge') };
+}
+
+const shellQuote = (text: string) => `'${text.replaceAll("'", `'\\''`)}'`;
+
+// zsh and bash lines that set $noscratch_dir to dir. Each piece of the path is at most 40 characters,
+// so no line is wrapped when copied from the LLM's 100-column terminal; an indent the copy adds is
+// harmless before an assignment.
+export function outboxShellLines(dir: string): string {
+  const pieces = Array.from({ length: Math.ceil(dir.length / 40) }, (_, i) => dir.slice(i * 40, i * 40 + 40));
+  return pieces.map((piece, i) => `noscratch_dir${i ? '+' : ''}=${shellQuote(piece)}`).join('\n');
+}
+
+// A pasted command's body arrives with the copy's indent on every line, a blank first line and
+// trailing spaces: those go. Text with a line at the margin keeps its own indentation.
+export function normalizeOutboxText(text: string): string {
+  const lines = text.replace(/^(?:[ \t]*\n)+/, '').split('\n').map(line => line.replace(/[ \t]+$/, ''));
+  const indents = lines.filter(Boolean).map(line => /^[ \t]*/.exec(line)![0].length);
+  const common = indents.length ? Math.min(...indents) : 0;
+  return lines.map(line => line.slice(common)).join('\n').replace(/\n+$/, '');
 }
 
 function privateDirectory(dir: string): void {
@@ -97,8 +119,8 @@ export function createOutbox({ profile, sessionId, onFile, debounceMs = 500 }: O
       attachments = (list ?? '').split('\n').map(line => line.trim()).filter(Boolean);
     }
     if (text === 'invalid') return writeResult(files, name, { ok: false, code: 'INVALID_REQUEST' });
-    // The trailing newline an editor or Write adds is not part of the message.
-    const outcome = await onFile({ kind, text: text.replace(/\n+$/, ''), attachments });
+    // The trailing newline an editor or Write adds, and a pasted command's indent, are not part of the message.
+    const outcome = await onFile({ kind, text: normalizeOutboxText(text), attachments });
     if (!disposed) writeResult(files, name, outcome);
   };
   const pass = (settledMs: number): Promise<void> => {
