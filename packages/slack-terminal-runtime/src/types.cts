@@ -1,3 +1,4 @@
+import type { OutboxFiles } from './outbox.cjs';
 // Browser-safe, type-only protocol model shared by the runtime, desktop renderer
 // and terminal extension. Keep this module free of Node or SDK types.
 import type { ReplyPreferences, ReplyProvider, ReplyRole } from "./reply-preferences-contracts.cjs";
@@ -123,6 +124,8 @@ export type McpCredential = { endpoint: string; token: string };
 export type Conversation = { id: string; resume: boolean };
 export type PtyOptions = {
   mcp?: McpCredential; codexPath?: string; claudePath?: string; llm?: Llm;
+  // No-MCP mode: no MCP credential; the LLM writes its text into this outbox (outbox.cts).
+  outbox?: OutboxFiles;
   // The LLM's own conversation: Claude takes a chosen id (new or resumed); Codex resumes a known thread.
   conversation?: Conversation;
   name: string; cols: number; rows: number; cwd: string; env: Record<string, string>;

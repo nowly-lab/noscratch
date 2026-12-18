@@ -26,6 +26,10 @@ import type { McpGateway } from './mcp-gateway.mjs';
 import { createKnowledgeStore, knowledgeFailure } from './knowledge.cjs';
 import { KnowledgeDraft, KnowledgeWorkspaceId } from './knowledge-contracts.cjs';
 import type { KnowledgeSaveResult } from './pending-sends.cjs';
+import type { ToolMode } from './tool-mode.cjs';
+import { createOutbox, snapshotKnowledge, type Outbox } from './outbox.cjs';
+import { offerLlmCall, sendToolFor } from './llm-offer.cjs';
+import { KNOWLEDGE_SAVE_TOOL, KnowledgeScope } from './knowledge-contracts.cjs';
 import type { Llm, LlmReadiness, RuntimeDiagnostic, SpawnPty, SpawnReply } from './types.cjs';
 export type { Pty, PtyOptions, RuntimeDiagnostic } from './types.cjs';
 export type { ProviderSupervisor } from './provider-client.cjs';
@@ -50,6 +54,8 @@ export type RuntimeOptions = {
   temporaryDirectory?: string;
   shell?: string;
   management?: ServerManagement;
+  /** 'files': the reply and knowledge LLMs get no MCP server; they write to an outbox (tool-mode.cts). */
+  toolMode?: ToolMode;
 };
 export type Runtime = {
   readonly providers: ProviderSupervisor | null | undefined;
@@ -80,6 +86,7 @@ export async function createRuntime({
   chooseDirectory,
   temporaryDirectory,
   shell = process.env.SHELL || '/bin/zsh',
+  toolMode = 'mcp',
 }: RuntimeOptions): Promise<Runtime> {
   for (const [name, value] of Object.entries({ profile, staticRoot, defaultCwd, shell })) {
     if (typeof value !== 'string' || !path.isAbsolute(value)) throw Error(`${name} must be an absolute path`);
@@ -90,6 +97,7 @@ export async function createRuntime({
     spawn: spawnPty || loadPtySpawn(),
     spawnReply: spawnReply || ((prompt, options) => options.llm==='claude'?spawnClaudeProcess(prompt, options, spawnPty):spawnCodexProcess(prompt, options, spawnPty)),
     prepareReply(binding) {
+      if (toolMode === 'files') return openOutbox(binding);
       if (!gateway || !mcpEndpoint) throw Error('CAPTURE_UNAVAILABLE');
       const credential=replyBindings.claim(binding);
       return {mcp:{endpoint:mcpEndpoint,token:credential.token},dispose:credential.dispose};
@@ -146,11 +154,46 @@ export async function createRuntime({
     const workspaceId = KnowledgeWorkspaceId.safeParse(live.target.workspaceId);
     const draft = KnowledgeDraft.safeParse({provider:live.target.provider,workspaceId:workspaceId.success?workspaceId.data:null,text,...live.knowledge});
     if (!draft.success) return {ok:false,code:'INVALID_REQUEST'};
-    try { const {created} = await knowledge.save(draft.data); return {ok:true,created}; }
+    try { const {created} = await knowledge.save(draft.data); for (const entry of outboxes.values()) refreshKnowledge(entry); return {ok:true,created}; }
     catch (error) { return {ok:false,code:knowledgeFailure(error).code}; }
   };
   const attachments = createAttachments({ newId: randomUUID });
   const pending = createPendingSends({ dispatch: confirmSend, emit: event => manager.publish(event), now, newId: randomUUID, attachments, beginWork: () => manager.beginUpdateWork(), saveKnowledge });
+  // No-MCP mode: the LLM's outbox stands in for its MCP tools. The binding is claimed the same way
+  // and resolved again for every file, so a revoked or ended reply hands nothing on.
+  const outboxes = new Map<string, { outbox: Outbox; scope: KnowledgeScope | null }>();
+  const knowledgeScope = (target: { provider: string; workspaceId: string }): KnowledgeScope | null => {
+    const scope = KnowledgeScope.safeParse({ provider: target.provider, workspaceId: target.workspaceId });
+    return scope.success ? scope.data : null;
+  };
+  const refreshKnowledge = (entry: { outbox: Outbox; scope: KnowledgeScope | null }) => {
+    if (!entry.scope) return;
+    try { snapshotKnowledge(entry.outbox.files.knowledgeDir, knowledge, entry.scope); }
+    catch (error) { console.error('[noscratch-runtime] knowledge copy', error instanceof Error ? error.message : String(error)); }
+  };
+  function openOutbox(binding: Parameters<NonNullable<Parameters<typeof createSessionManager>[0]['prepareReply']>>[0]) {
+    const credential = replyBindings.claim(binding);
+    const sessionId = binding.sessionId;
+    let outbox: Outbox;
+    try {
+      outbox = createOutbox({ profile, sessionId, async onFile(body) {
+        const live = replyBindings.resolve(credential.token);
+        if (!live) return { ok: false, code: 'CAPABILITY_UNAVAILABLE' };
+        const saving = body.kind === 'knowledge';
+        return offerLlmCall({
+          binding: live, operationId: randomUUID(),
+          toolName: saving ? KNOWLEDGE_SAVE_TOOL : sendToolFor(live.target.provider),
+          args: saving ? { text: body.text } : { text: body.text, ...(body.attachments.length ? { attachments: body.attachments } : {}) },
+          writing: !!base.replyBinding(sessionId)?.knowledge, kind: saving ? null : 'mutation',
+          pending, attachments, replyFolder: manager.list().find(session => session.id === sessionId)?.cwd ?? null,
+        });
+      } });
+    } catch (error) { credential.dispose(); throw error; }
+    const entry = { outbox, scope: knowledgeScope(binding.target) };
+    outboxes.set(sessionId, entry);
+    refreshKnowledge(entry);
+    return { outbox: outbox.files, dispose() { if (outboxes.get(sessionId) === entry) outboxes.delete(sessionId); outbox.dispose(); credential.dispose(); } };
+  }
   const replyControl = createReplyControl({ manager, directory, pending, focusTab: tab => {
     if (!connectable(providers)) throw Object.assign(Error('Browser not ready'), {code:'NOT_READY'});
     return createBoundProvider({supervisor:providers}).focusTab(tab);

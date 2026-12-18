@@ -26,6 +26,7 @@ export type MakeRuntimeOptions = {
   onDiagnostic?: RuntimeOptions['onDiagnostic'];
   management?: RuntimeOptions['management'];
   chooseDirectory?: RuntimeOptions['chooseDirectory'];
+  toolMode?: RuntimeOptions['toolMode'];
 };
 
 export async function makeRuntime(options: MakeRuntimeOptions = {}) {
@@ -76,6 +77,7 @@ export async function makeRuntime(options: MakeRuntimeOptions = {}) {
         }) : undefined,
         onDiagnostic: options.onDiagnostic,
         management: options.management,
+        ...(options.toolMode ? { toolMode: options.toolMode } : {}),
         chooseDirectory: options.headless ? undefined : options.chooseDirectory || (async () => profile),
         temporaryDirectory: path.join(profile, 'temporary'),
       });

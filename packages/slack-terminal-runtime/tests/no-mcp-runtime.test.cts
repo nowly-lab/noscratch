@@ -1,0 +1,52 @@
+import { test, type TestContext } from 'node:test';
+import assert from 'node:assert/strict';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+import { makeRuntime } from './fixtures/runtime.cjs';
+import { upstream, target } from './provider-harness.cjs';
+import { OUTBOX_PLACEHOLDER } from '../src/outbox.cjs';
+import type { ProviderSupervisor } from '../src/runtime.cjs';
+import type { PtyOptions } from '../src/types.cjs';
+
+const defined = <T,>(value: T | null | undefined, what: string): T => {
+  if (value === null || value === undefined) throw Error('Missing ' + what);
+  return value;
+};
+const until = async (check: () => boolean, ms = 5000) => {
+  for (const start = Date.now(); !check(); ) {
+    if (Date.now() - start > ms) throw Error('timed out');
+    await new Promise(resolve => setTimeout(resolve, 25));
+  }
+};
+
+async function startReply(t: TestContext, toolMode: 'mcp' | 'files') {
+  const h = await upstream();
+  const provider: ProviderSupervisor = { ...h, start: async () => {}, stop: () => h.disconnect() };
+  const launched: { prompt: string; options: PtyOptions }[] = [];
+  const rt = await makeRuntime({ toolMode, providerFactory: () => provider, spawnReply: (prompt, options) => { launched.push({ prompt, options }); return { write() {}, resize() {}, kill() {}, onData() {}, onExit() {} }; } });
+  t.after(() => rt.cleanup());
+  await rt.start();
+  const credentialRef = rt.replyBindings.registerCapture({ target, tabId: 7, principal: 'owner', expiresAt: 1000 });
+  const created = await rt.manager.createReplySession('panel', { op: 'create', appId: rt.instanceId, requestId: 'r1', cwd: rt.profile, title: 'r1', codexPrompt: `send.md: ${OUTBOX_PLACEHOLDER}/send.md` }, { target, credentialRef }, 'owner');
+  assert.equal(created.ok, true, JSON.stringify(created));
+  return { rt, launched: defined(launched[0], 'launched reply') };
+}
+
+test('in no-MCP mode a reply gets an outbox instead of an MCP credential, and send.md reaches the send panel', { timeout: 20000 }, async t => {
+  const { rt, launched } = await startReply(t, 'files');
+  assert.equal(launched.options.mcp, undefined);
+  const outbox = defined(launched.options.outbox, 'outbox');
+  assert.equal(launched.prompt, `send.md: ${outbox.dir}/send.md`);
+  assert.equal(outbox.send, path.join(outbox.dir, 'send.md'));
+  assert.ok(fs.existsSync(path.join(outbox.dir, 'knowledge', 'index.md')));
+  fs.writeFileSync(outbox.send, 'ファイルからの返信\n');
+  await until(() => JSON.stringify(rt.replyControl.list()).includes('ファイルからの返信'));
+  await until(() => fs.existsSync(path.join(outbox.dir, 'result.json')));
+  assert.match(fs.readFileSync(path.join(outbox.dir, 'result.json'), 'utf8'), /AWAITING_USER_CONFIRMATION/);
+});
+
+test('in MCP mode nothing changes: an MCP credential and no outbox', { timeout: 20000 }, async t => {
+  const { launched } = await startReply(t, 'mcp');
+  assert.ok(launched.options.mcp);
+  assert.equal(launched.options.outbox, undefined);
+});
