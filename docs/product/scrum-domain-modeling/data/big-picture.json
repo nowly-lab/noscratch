@@ -3965,8 +3965,8 @@
       "text": "開発モードを MCP なしで起動する（npx -y github:nowly-lab/noscratch -- --no-mcp）",
       "evidence": [
         {
-          "path": "apps/desktop/dev-terminal.mts",
-          "symbol": "noMcp",
+          "path": "apps/desktop/dev-service.mts",
+          "symbol": "devToolMode",
           "role": "entry"
         }
       ],

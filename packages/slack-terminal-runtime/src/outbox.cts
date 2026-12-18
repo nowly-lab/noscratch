@@ -49,10 +49,12 @@ function privateDirectory(dir: string): void {
 
 // Reads a regular file (never through a link) and removes it. null: nothing there; 'invalid': a
 // link, a non-file or one over the limit, removed unread.
-function take(file: string, limit: number): string | null | 'invalid' {
+function take(file: string, limit: number, settledMs = 0): string | null | 'invalid' {
   let entry: fs.Stats;
   try { entry = fs.lstatSync(file); }
   catch (error) { if (errorCode(error) === 'ENOENT') return null; throw error; }
+  // Still being written: left for a later pass.
+  if (settledMs > 0 && Date.now() - entry.mtimeMs < settledMs) return null;
   if (!entry.isFile() || entry.size > limit) {
     fs.rmSync(file, { force: true, recursive: entry.isDirectory() });
     return 'invalid';
@@ -76,9 +78,9 @@ export function createOutbox({ profile, sessionId, onFile, debounceMs = 500 }: O
   privateDirectory(path.dirname(files.dir));
   privateDirectory(files.dir);
   let queue: Promise<void> = Promise.resolve(), timer: NodeJS.Timeout | undefined, disposed = false;
-  const process1 = async (kind: OutboxBody['kind'], file: string): Promise<void> => {
+  const process1 = async (kind: OutboxBody['kind'], file: string, settledMs: number): Promise<void> => {
     const name = path.basename(file);
-    const text = take(file, MAX_BYTES);
+    const text = take(file, MAX_BYTES, settledMs);
     if (text === null) return;
     let attachments: string[] = [];
     if (kind === 'send') {
@@ -91,14 +93,15 @@ export function createOutbox({ profile, sessionId, onFile, debounceMs = 500 }: O
     const outcome = await onFile({ kind, text: text.replace(/\n+$/, ''), attachments });
     if (!disposed) writeResult(files, name, outcome);
   };
-  const flush = (): Promise<void> => {
+  const pass = (settledMs: number): Promise<void> => {
     queue = queue.then(async () => {
       if (disposed) return;
-      await process1('knowledge', files.knowledge);
-      await process1('send', files.send);
+      await process1('knowledge', files.knowledge, settledMs);
+      await process1('send', files.send, settledMs);
     }).catch((error: unknown) => { console.error('[noscratch-runtime] outbox', error instanceof Error ? error.message : String(error)); });
     return queue;
   };
+  const flush = (): Promise<void> => pass(0);
   // A file counts as written once nothing in the folder changed for debounceMs.
   const watcher = fs.watch(files.dir, () => {
     clearTimeout(timer);
@@ -107,6 +110,10 @@ export function createOutbox({ profile, sessionId, onFile, debounceMs = 500 }: O
   });
   watcher.unref();
   watcher.on('error', () => {});
+  // A missed watch event must not leave a file unread: once a second, take any file that has not
+  // changed for debounceMs.
+  const poll = setInterval(() => void pass(debounceMs), 1000);
+  poll.unref();
   return {
     files,
     flush,
@@ -114,6 +121,7 @@ export function createOutbox({ profile, sessionId, onFile, debounceMs = 500 }: O
       if (disposed) return;
       disposed = true;
       clearTimeout(timer);
+      clearInterval(poll);
       watcher.close();
       fs.rmSync(files.dir, { recursive: true, force: true });
     },

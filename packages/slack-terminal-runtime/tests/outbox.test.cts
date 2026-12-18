@@ -82,7 +82,7 @@ test('the service notices a file the LLM writes, once it stops changing', async 
   t.after(() => outbox.dispose());
   fs.writeFileSync(outbox.files.send, '書きかけ');
   fs.appendFileSync(outbox.files.send, 'の続き');
-  for (let i = 0; i < 100 && !seen.length; i++) await new Promise(resolve => setTimeout(resolve, 20));
+  for (const start = Date.now(); !seen.length && Date.now() - start < 8000; ) await new Promise(resolve => setTimeout(resolve, 20));
   assert.deepEqual(seen.map(body => body.text), ['書きかけの続き']);
 });
 
@@ -116,4 +116,18 @@ test('the knowledge copy holds only the reply workspace, as material', async (t)
   // Saved again later: the copy is made again from the store.
   snapshotKnowledge(outbox.files.knowledgeDir, store, { provider: 'slack', workspaceId: 'T2' });
   assert.match(fs.readFileSync(path.join(outbox.files.knowledgeDir, 'index.md'), 'utf8'), /見出しB/);
+});
+
+test('a file still being written is left for the next pass', async (t) => {
+  const profile = profileDir(t);
+  const seen: OutboxBody[] = [];
+  const outbox = createOutbox({ profile, sessionId: SESSION, debounceMs: 60_000, async onFile(body) { seen.push(body); return { ok: true, status: 'AWAITING_USER_CONFIRMATION' }; } });
+  t.after(() => outbox.dispose());
+  fs.writeFileSync(outbox.files.send, '書きかけ');
+  // The once-a-second pass only takes a file that has not changed for debounceMs (here a minute).
+  await new Promise(resolve => setTimeout(resolve, 1300));
+  assert.equal(seen.length, 0);
+  assert.equal(fs.existsSync(outbox.files.send), true);
+  await outbox.flush();
+  assert.equal(seen.length, 1);
 });
