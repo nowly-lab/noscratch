@@ -22,7 +22,7 @@ export function createReplyReceipts({ now = Date.now, limit = 4096 }: { now?: ()
     has(principal, requestId) { return entries.has(JSON.stringify([principal, requestId])); },
     run(principal, command, perform, sessionExists) {
       const at = now();
-      if (command.op === 'reply-start') {
+      if (command.op === 'reply-start' || command.op === 'knowledge-start') {
         if (at - command.issuedAt > RECEIPT_MS) return Promise.resolve(fail('REQUEST_EXPIRED', '返信操作の有効期限が切れました。メッセージから再度開始してください。'));
         if (command.issuedAt - at > 300_000) return Promise.resolve(fail('INVALID_REQUEST', '返信操作の時刻が未来になっています。'));
       }
@@ -32,11 +32,11 @@ export function createReplyReceipts({ now = Date.now, limit = 4096 }: { now?: ()
       const existing = entries.get(key);
       if (existing) {
         if (existing.hash !== hash) return Promise.resolve(fail('REQUEST_CONFLICT', 'Request ID has different content'));
-        return existing.promise.then(result => command.op === 'reply-start' && result.ok && !sessionExists(sessionIdOf(result.value))
+        return existing.promise.then(result => (command.op === 'reply-start' || command.op === 'knowledge-start') && result.ok && !sessionExists(sessionIdOf(result.value))
           ? fail('SESSION_EXPIRED', '返信セッションは終了しました。メッセージから再度開始してください。') : result);
       }
       if (entries.size >= limit) return Promise.resolve(fail('LIMIT', '返信操作の保存上限です。有効期限が切れるまでお待ちください。'));
-      const issuedAt = command.op === 'reply-start' ? command.issuedAt : 0;
+      const issuedAt = command.op === 'reply-start' || command.op === 'knowledge-start' ? command.issuedAt : 0;
       const pendingEntry = { hash, expiresAt: Math.max(at, issuedAt || at) + RECEIPT_MS, pending: true };
       const promise = Promise.resolve().then(perform).then(result => { entry.pending = false; return result; }, (error: unknown) => {
         entry.pending = false;

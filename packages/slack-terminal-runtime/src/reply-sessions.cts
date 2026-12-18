@@ -7,6 +7,7 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { BoundTarget } from './reply-contracts.cjs';
 import { Role } from './reply-preferences-contracts.cjs';
+import { KNOWLEDGE_SAVE_TOOL, KnowledgeSource } from './knowledge-contracts.cjs';
 import type { ReplyBindings } from './reply-bindings.cjs';
 import type { ReplyDirectory } from './reply-directory.cjs';
 import type { PendingSends, SavedPending } from './pending-sends.cjs';
@@ -29,9 +30,10 @@ const SavedReplySchema = z.strictObject({
   sessionId: z.string().uuid(), title: z.string().max(300), cwd: z.string().min(1).max(4096), llm: z.enum(['claude', 'codex']),
   roles: z.array(Role).min(1).max(20), conversationId: z.string().min(1).max(200),
   target: BoundTarget, tabId: z.number().int().positive(), principal: z.string().min(1).max(128),
+  knowledge: KnowledgeSource.optional(),
   meta: z.strictObject({
     provider, workspaceName: z.string().max(200), conversationLabel: z.string().max(200), startedAt: z.number(),
-    xMode: z.enum(['reply', 'quote', 'post']).optional(),
+    xMode: z.enum(['reply', 'quote', 'post']).optional(), purpose: z.literal('knowledge').optional(),
   }),
   pending: SavedPendingSchema.nullable(),
 });
@@ -95,8 +97,8 @@ export function savedReplies({ restorable, metas, pending }: { restorable: Resto
   return restorable.flatMap((reply): SavedReply[] => {
     const meta = metas.find(entry => entry.sessionId === reply.sessionId);
     if (!meta) return [];
-    const { provider, workspaceName, conversationLabel, startedAt, xMode } = meta;
-    return [{ ...reply, meta: { provider, workspaceName, conversationLabel, startedAt, ...(xMode ? { xMode } : {}) }, pending: pending(reply.sessionId) }];
+    const { provider, workspaceName, conversationLabel, startedAt, xMode, purpose } = meta;
+    return [{ ...reply, meta: { provider, workspaceName, conversationLabel, startedAt, ...(xMode ? { xMode } : {}), ...(purpose ? { purpose } : {}) }, pending: pending(reply.sessionId) }];
   });
 }
 
@@ -119,13 +121,14 @@ export async function restoreReplies({ saved, manager, bindings, pending, direct
       const credentialRef = bindings.registerCapture({ target: reply.target, tabId: reply.tabId, principal: reply.principal, expiresAt: now() + 60_000 });
       const response = await manager.createReplySession('restore', {
         op: 'create', appId: manager.appId, requestId: randomUUID(), cwd: reply.cwd, title: reply.title, replyLlm: reply.llm, replyRoles: reply.roles,
-      }, { target: reply.target, credentialRef, tabId: reply.tabId }, reply.principal, { sessionId: reply.sessionId, conversation: { id: reply.conversationId, resume: true } });
+      }, { target: reply.target, credentialRef, tabId: reply.tabId, ...(reply.knowledge ? { knowledge: reply.knowledge } : {}) }, reply.principal, { sessionId: reply.sessionId, conversation: { id: reply.conversationId, resume: true } });
       const value = response.ok ? response.value : null;
       if (value === null || !('generation' in value) || !('id' in value)) continue;
       const meta: ReplyMeta = { ...reply.meta, sessionId: value.id, generation: value.generation, llm: reply.llm, resumedAt: now() };
       directory.record(meta);
       manager.publish({ type: 'reply-meta', meta });
-      if (reply.pending) pending.restore({ sessionId: value.id, target: reply.target, tabId: reply.tabId }, reply.pending);
+      // Only a waiting send of the session's own kind: a save for a knowledge LLM, a provider send for a reply.
+      if (reply.pending && (reply.pending.toolName === KNOWLEDGE_SAVE_TOOL) === !!reply.knowledge) pending.restore({ sessionId: value.id, target: reply.target, tabId: reply.tabId }, reply.pending);
       restored++;
     } catch (error) {
       console.error('[noscratch-runtime] Saved reply did not resume', error instanceof Error ? error.message : String(error));

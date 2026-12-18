@@ -111,6 +111,5 @@ import type { CapturedMessage, FetchThread, ReplyTarget } from './content-script
   };
   const anchor=(row: Element): Element=>{const body=row.querySelector('[data-qa="message-text"], .c-message_kit__text, .p-rich_text_section');return body?.closest('.c-message_kit__blocks')||body?.parentElement||row;};
   // The team the reply binding uses, or null (the save then stays unscoped).
-  const knowledgeWorkspace = async (): Promise<string | null> => { const id = location.pathname.split('/')[2]; return id && /^[A-Z][A-Z0-9]{5,30}$/.test(id) ? id : null; };
-  globalThis.slackReplyCapture = { rows, read, capture, selection, identity, anchor, knowledgeWorkspace };
+  globalThis.slackReplyCapture = { rows, read, capture, selection, identity, anchor };
 })();

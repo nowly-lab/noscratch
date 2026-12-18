@@ -51,7 +51,7 @@ function Row({ row: { session, meta }, waiting, current, now, onSelect }: { row:
       <span className="row-text">
         <span className="row-label">
           <span className="row-name">{meta ? replyName(meta) : session.title}</span>
-          {waiting && <span className="waiting-badge">送信待ち</span>}
+          {waiting && <span className="waiting-badge">{meta?.purpose === "knowledge" ? "保存待ち" : "送信待ち"}</span>}
         </span>
         <span className="row-detail">{detail}</span>
       </span>

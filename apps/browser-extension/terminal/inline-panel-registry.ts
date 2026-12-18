@@ -1,23 +1,25 @@
 import {z} from 'zod';
 import {ReplyContext} from '@slack-terminal/runtime/reply-contracts';
+import {KnowledgeStart} from '@slack-terminal/runtime/knowledge-contracts';
 import {Session as SessionSchema} from '@slack-terminal/runtime/contracts';
 import type {Session,TerminalEvent} from '@slack-terminal/runtime/types';
 import type {TerminalBootstrap,TerminalConnection} from './terminal-connection.js';
 import type {BootstrapValue} from './bridge.js';
 import {focusReplyTab,reopenReplyConversation,isReopenableUrl,type ReplyTabs,type ReplyWindows} from './reply-tabs.js';
-export type InlineSender={id?:string;url?:string;frameId?:number;documentId?:string;tab?:{id?:number;url?:string}};
+export type InlineSender={id?:string;url?:string;frameId?:number;documentId?:string;tab?:{id?:number;url?:string;title?:string}};
 export type InlineOwner={tabId:number;documentId:string};
 const Target=z.strictObject({provider:z.enum(['slack','chatwork','gmail','x','teams']),workspaceId:z.string().min(1).max(128),channelId:z.string().min(1).max(128),threadTs:z.string().min(1).max(128),messageTs:z.string().min(1).max(128)});
-const StoredRecord=Target.extend({key:z.string().min(1).max(1000),tabId:z.number().int().positive(),appId:z.string().min(1).max(128),sessionId:z.string().min(1).max(128),generation:z.string().min(1).max(128),updatedAt:z.number().int().nonnegative(),url:z.string().max(2048).optional(),label:z.string().max(200).optional()});
+// purpose 'knowledge': an LLM started from the message's bookmark; a reply and a knowledge LLM of one message are separate records.
+const StoredRecord=Target.extend({purpose:z.literal('knowledge').optional(),key:z.string().min(1).max(1000),tabId:z.number().int().positive(),appId:z.string().min(1).max(128),sessionId:z.string().min(1).max(128),generation:z.string().min(1).max(128),updatedAt:z.number().int().nonnegative(),url:z.string().max(2048).optional(),label:z.string().max(200).optional()});
 const Store=z.strictObject({version:z.literal(1),records:z.array(StoredRecord).max(128)});
 type SavedState=z.infer<typeof Store>;type RecordValue=z.infer<typeof StoredRecord>;type TargetValue=z.infer<typeof Target>;
 const Message=z.discriminatedUnion('type',[
  z.strictObject({type:z.literal('inline:list')}),
- z.strictObject({type:z.literal('inline:open'),panelId:z.string().uuid(),requestId:z.string().uuid(),issuedAt:z.number().int().nonnegative(),captureId:z.string().min(1),context:ReplyContext}),
+ z.strictObject({type:z.literal('inline:open'),panelId:z.string().uuid(),requestId:z.string().uuid(),issuedAt:z.number().int().nonnegative(),captureId:z.string().min(1),context:ReplyContext,knowledge:z.strictObject({excerpt:KnowledgeStart.shape.excerpt}).optional()}),
  z.strictObject({type:z.literal('inline:reveal'),key:z.string().min(1).max(1000)}),
  z.strictObject({type:z.literal('inline:end'),key:z.string().min(1).max(1000)}),
 ]);
-export type InlineDescriptor=TargetValue&{key:string;sessionId:string;generation:string};
+export type InlineDescriptor=TargetValue&{key:string;sessionId:string;generation:string;purpose?:'knowledge'};
 // The page shows a status chip only; it never receives a terminal or a credential.
 export type InlineReply={status:'ready';key:string;panelId:string;sessionId:string;generation:string}|{status:'revealed'}|{status:'upgrade-required'}|{status:'ended'}|{status:'closed'};
 type Dependencies={
@@ -34,14 +36,16 @@ type Dependencies={
 };
 const RepliesMessage=z.discriminatedUnion('type',[z.strictObject({type:z.literal('replies:list')}),z.strictObject({type:z.literal('replies:focus'),key:z.string().min(1).max(1000)}),z.strictObject({type:z.literal('replies:reopen'),key:z.string().min(1).max(1000)})]);
 export type ReplyRow={key:string;provider:string;label:string;tab:'open'|'closed';canReopen:boolean;pending?:boolean;unconfirmed?:boolean;problem?:string};
-const REBIND_RUNTIME=[0,5,24];
+const REBIND_RUNTIME=[0,5,24],KNOWLEDGE_RUNTIME=[0,6,12];
 const atLeast=(version:string|undefined,min:number[])=>{const v=version?.split('.').map(Number);if(!v||v.length!==3||v.some(n=>!Number.isSafeInteger(n)))return false;for(let i=0;i<3;i++){if(v[i]!==min[i])return v[i]>min[i];}return true;};
 const ADOPTION_MS=120000,RETRY_MS=2000,RECONCILE_MS=2000;
 // A reopened page may still be loading; these mean "not shown yet", not "different conversation".
 const TRANSIENT=new Set(['TARGET_MISMATCH','NOT_READY','TIMEOUT','DISCONNECTED']);
 function fail(code:string):never{throw Error(code);}
 const eventTarget=(event:TerminalEvent)=>event.type==='session'?{id:event.session.id,generation:event.session.generation}:{id:event.sessionId,generation:event.generation};
-const keyFor=(tabId:number,target:TargetValue)=>JSON.stringify([tabId,target.provider,target.workspaceId,target.channelId,target.threadTs,target.messageTs]);
+type Purpose='knowledge'|undefined;
+// A reply keeps the key it always had; a knowledge LLM of the same message adds its purpose.
+const keyFor=(tabId:number,target:TargetValue,purpose?:Purpose)=>JSON.stringify([tabId,target.provider,target.workspaceId,target.channelId,target.threadTs,target.messageTs,...(purpose?[purpose]:[])]);
 // X's and Gmail's accounts are not in their URLs; the capture probe binds the account instead.
 function source(sender:InlineSender):{provider:'slack'|'chatwork'|'gmail'|'x'|'teams';workspaceId?:string}|null{
  try{const documentUrl=new URL(sender.url||''),url=new URL(sender.tab?.url||sender.url||'');
@@ -65,7 +69,7 @@ export function createInlineRegistry(deps:Dependencies){
  const dead=(record:RecordValue)=>historyFull||ended.has(identity(record.appId,record.sessionId,record.generation));
  const watch=(record:RecordValue,owner:InlineOwner)=>{let owners=watchers.get(record.key);if(!owners){owners=new Map();watchers.set(record.key,owners);}owners.set(owner.documentId,owner);while(owners.size>4)owners.delete(owners.keys().next().value!);};
  let connected:Promise<{connection:TerminalConnection;bootstrap:BootstrapValue}>|undefined;
- const load=()=>loading??=(async()=>{const saved=Store.parse(await deps.read());records=new Map(saved.records.filter(r=>r.key===keyFor(r.tabId,r)).map(r=>[r.key,r]));})();
+ const load=()=>loading??=(async()=>{const saved=Store.parse(await deps.read());records=new Map(saved.records.filter(r=>r.key===keyFor(r.tabId,r,r.purpose)).map(r=>[r.key,r]));})();
  const persist=(change:(draft:Map<string,RecordValue>)=>void)=>{
   const task=storageQueue.then(async()=>{await load();const draft=new Map(records);change(draft);const retained=[...draft.values()].sort((a,b)=>b.updatedAt-a.updatedAt).slice(0,128);await deps.write({version:1,records:retained});records=new Map(retained.map(r=>[r.key,r]));});
   storageQueue=task.catch(()=>{});return task;
@@ -124,7 +128,7 @@ export function createInlineRegistry(deps:Dependencies){
   try{
    const c=await connection(),session=await deps.rebind(c.bootstrap,{op:'reply-rebind',instanceId:record.appId,sessionId:record.sessionId,generation:record.generation,fromTabId:record.tabId,toTabId:pending.toTabId});
    if(!session){adoptions.delete(key);problems.set(key,'SESSION_EXPIRED');return;}
-   const moved:RecordValue={...record,tabId:pending.toTabId,key:keyFor(pending.toTabId,record),updatedAt:deps.now()};
+   const moved:RecordValue={...record,tabId:pending.toTabId,key:keyFor(pending.toTabId,record,record.purpose),updatedAt:deps.now()};
    adoptions.delete(key);problems.delete(key);
    await persist(draft=>{draft.delete(key);draft.set(moved.key,moved);});watchers.delete(key);
    if(notify)await deps.refreshTab?.(pending.toTabId).catch(()=>{});
@@ -148,18 +152,26 @@ export function createInlineRegistry(deps:Dependencies){
     if(!record||record.provider!==page.provider||(page.workspaceId!==undefined&&record.workspaceId!==page.workspaceId)){adoptions.delete(key);problems.set(key,'TARGET_MISMATCH');continue;}
     await adopt(key,pending,false);
    }
-   if(message.type==='inline:list')return [...records.values()].filter(r=>r.tabId===owner.tabId&&r.provider===page.provider&&(page.workspaceId===undefined||r.workspaceId===page.workspaceId)).filter(r=>!dead(r)).map(r=>{watch(r,owner);const {key,provider,workspaceId,channelId,threadTs,messageTs,sessionId,generation}=r;return {key,provider,workspaceId,channelId,threadTs,messageTs,sessionId,generation};});
+   if(message.type==='inline:list')return [...records.values()].filter(r=>r.tabId===owner.tabId&&r.provider===page.provider&&(page.workspaceId===undefined||r.workspaceId===page.workspaceId)).filter(r=>!dead(r)).map(r=>{watch(r,owner);const {key,provider,workspaceId,channelId,threadTs,messageTs,sessionId,generation,purpose}=r;return {key,provider,workspaceId,channelId,threadTs,messageTs,sessionId,generation,...(purpose?{purpose}:{})};});
    if(message.type==='inline:open'){
     const context=message.context,target=Target.parse({provider:context.provider||'slack',workspaceId:context.workspaceId,channelId:context.channelId,threadTs:context.threadTs,messageTs:context.messageTs});
     if(target.provider!==page.provider||(page.workspaceId!==undefined&&target.workspaceId!==page.workspaceId))fail('TARGET_MISMATCH');
-    const key=keyFor(owner.tabId,target);let starting=starts.get(key);const shared=!!starting;
+    const purpose:Purpose=message.knowledge?'knowledge':undefined,key=keyFor(owner.tabId,target,purpose);let starting=starts.get(key);const shared=!!starting;
     if(!starting){
      starting=(async()=>{
       const old=records.get(key);
       if(old){try{const existing=await resume(old);if(existing)return {record:old,session:existing};}catch(error){if(!(error instanceof Error)||error.message!=='TARGET_MISMATCH')throw error;}}
-      const c=await connection();const result=await c.connection.request({op:'reply-start',appId:c.connection.identity.appId,requestId:message.requestId,issuedAt:message.issuedAt,captureId:message.captureId,context:message.context});
+      const c=await connection(),pageUrl=sender.tab?.url||sender.url||"";
+      const start={appId:c.connection.identity.appId,requestId:message.requestId,issuedAt:message.issuedAt,captureId:message.captureId,context:message.context};
+      let result;
+      if(message.knowledge){
+       // The bookmark's source is the page it was pressed on; the runtime accepts only https URLs.
+       if(!atLeast(c.bootstrap.runtimeVersion,KNOWLEDGE_RUNTIME))fail('UPGRADE_REQUIRED');
+       result=await c.connection.request({op:'knowledge-start',...start,knowledge:{excerpt:message.knowledge.excerpt,sourceUrl:pageUrl,sourceTitle:(sender.tab?.title??'').slice(0,200)}});
+      }else result=await c.connection.request({op:'reply-start',...start});
       if(!result.ok)throw Error(result.code);
-      const session=SessionSchema.parse(result.value),pageUrl=sender.tab?.url||sender.url||"",url=isReopenableUrl(pageUrl)?pageUrl:undefined,record:RecordValue={...target,key,tabId:owner.tabId,appId:c.connection.identity.appId,sessionId:session.id,generation:session.generation,updatedAt:deps.now(),...(url?{url}:{}),label:message.context.workspaceName.slice(0,200)};
+      const url=isReopenableUrl(pageUrl)?pageUrl:undefined,label=(purpose?'ナレッジ · ':'')+message.context.workspaceName;
+      const session=SessionSchema.parse(result.value),record:RecordValue={...target,...(purpose?{purpose}:{}),key,tabId:owner.tabId,appId:c.connection.identity.appId,sessionId:session.id,generation:session.generation,updatedAt:deps.now(),...(url?{url}:{}),label:label.slice(0,200)};
       if(dead(record)||session.state!=='running')fail('SESSION_EXPIRED');
       await persist(draft=>{if(!dead(record))draft.set(key,record);});if(dead(record))fail('SESSION_EXPIRED');return {record,session};
      })();starts.set(key,starting);void starting.finally(()=>{if(starts.get(key)===starting)starts.delete(key);}).catch(()=>{});

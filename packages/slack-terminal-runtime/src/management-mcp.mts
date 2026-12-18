@@ -6,6 +6,7 @@ import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprot
 import { z } from 'zod';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { createManagementRequester, type ManagementRequester } from './management-client.cjs';
+import { KNOWLEDGE_SAVE_TOOL } from './knowledge-contracts.cjs';
 // The Claude Code MCP: what the Mac app does for a reply, through the same management
 // commands. The reply LLMs never see it (their MCP config is isolated), so a reply LLM
 // cannot send its own draft; the person's own Claude Code can.
@@ -134,7 +135,9 @@ export function createManagementMcpServer({ requester, enterDelayMs = 150, versi
       if (body.length > waiting.maxLength) throw new CommandError('TOO_LONG', `本文は ${waiting.maxLength} 文字までです。`);
       // The person sees every file that goes with the text; the files are fixed by their IDs.
       const files = waiting.attachments.map(file => `・${file.name}（${file.path}）`).join('\n');
-      await confirmWithPerson(`次の本文を ${waiting.provider} に送ります。\n\n${body}${files ? `\n\n添付ファイル:\n${files}` : ''}`);
+      // A knowledge LLM's entry waits the same way; confirming it saves knowledge and sends nothing.
+      const action = waiting.toolName === KNOWLEDGE_SAVE_TOOL ? 'ナレッジに保存します' : ` ${waiting.provider} に送ります`;
+      await confirmWithPerson(`次の本文を${action}。\n\n${body}${files ? `\n\n添付ファイル:\n${files}` : ''}`);
       try {
         await call({ op: 'pending-send-confirm', sessionId, sendId, text: body, attachmentIds: waiting.attachments.map(file => file.attachmentId) });
       } catch (error) {

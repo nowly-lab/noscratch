@@ -11,17 +11,19 @@ import { BoundTarget } from './reply-contracts.cjs';
 import { equalTarget } from './reply-bindings.cjs';
 import { spawnClaudeProcess } from './claude-process.cjs';
 import { errorCode, errorMessage } from './errors.cjs';
+import type { KnowledgeSource } from './knowledge-contracts.cjs';
 import type {
   Activity, BoundTarget as BoundTargetValue, Command as CommandValue, Conversation, Disposable, Failure, Llm, McpCredential, Pty,
   ReplyRole, Response as ResponseValue, RuntimeDiagnostic, Session, SpawnPty, SpawnReply, TeardownPhase, TerminalEvent,
 } from './types.cjs';
-export type SessionBinding = Readonly<{ sessionId: string; target: Readonly<BoundTargetValue>; credentialRef: string; tabId?: number }>;
-export type BindingInput = { target: BoundTargetValue; credentialRef: string; tabId?: number };
+// knowledge: set for an LLM that writes a knowledge entry (no send tools; saves through knowledge__save).
+export type SessionBinding = Readonly<{ sessionId: string; target: Readonly<BoundTargetValue>; credentialRef: string; tabId?: number; knowledge?: Readonly<KnowledgeSource> }>;
+export type BindingInput = { target: BoundTargetValue; credentialRef: string; tabId?: number; knowledge?: KnowledgeSource };
 export type ReplyCredential = { mcp: McpCredential; dispose(): void };
 // What a reply needs to start again in the same conversation after the service restarts.
 export type RestorableReply = {
   sessionId: string; title: string; cwd: string; llm: Llm; roles: ReplyRole[]; conversationId: string;
-  target: Readonly<BoundTargetValue>; tabId: number; principal: string;
+  target: Readonly<BoundTargetValue>; tabId: number; principal: string; knowledge?: KnowledgeSource;
 };
 export type RestoreRequest = { sessionId: string; conversation: Conversation };
 // A reply whose LLM printed nothing for this long is taken as not writing an answer (Claude reports no turns).
@@ -471,7 +473,7 @@ export function createSessionManager({ spawn, shell, cwd, replayLimit = 256 * 10
       return [...sessions.values()].flatMap((s): RestorableReply[] => {
         const conversationId = s.pty.conversationId, binding = s.binding;
         if (s.state !== 'running' || !binding || binding.tabId === undefined || !s.replyPrincipal || !s.llm || !conversationId) return [];
-        return [{ sessionId: s.id, title: s.title, cwd: s.cwd, llm: s.llm, roles: s.replyRoles, conversationId, target: binding.target, tabId: binding.tabId, principal: s.replyPrincipal }];
+        return [{ sessionId: s.id, title: s.title, cwd: s.cwd, llm: s.llm, roles: s.replyRoles, conversationId, target: binding.target, tabId: binding.tabId, principal: s.replyPrincipal, ...(binding.knowledge ? { knowledge: { ...binding.knowledge } } : {}) }];
       });
     },
     replyBinding(sessionId: string): SessionBinding | null { return sessions.get(sessionId)?.binding || null; },
@@ -506,10 +508,12 @@ export function createSessionManager({ spawn, shell, cwd, replayLimit = 256 * 10
         if (!parsed.success || parsed.data.op !== 'create') return fail('INVALID_REQUEST', 'Invalid command');
         if (!restore && parsed.data.appId === appId && binding.tabId !== undefined && Number.isSafeInteger(binding.tabId) && binding.tabId > 0) {
           const existing = [...sessions.values()].find(s => s.state === 'running' && !s.pty.failed &&
-            s.replyPrincipal === principal && s.binding?.tabId === binding.tabId && equalTarget(s.binding?.target, target));
+            s.replyPrincipal === principal && s.binding?.tabId === binding.tabId && equalTarget(s.binding?.target, target) &&
+            !!s.binding?.knowledge === !!binding.knowledge);
           if (existing) return {ok:true,value:view(existing)};
         }
-        return execute(clientId, command, principal, epoch, {target, credentialRef: binding.credentialRef, tabId: binding.tabId}, restore);
+        const knowledge = binding.knowledge ? Object.freeze({ ...binding.knowledge }) : undefined;
+        return execute(clientId, command, principal, epoch, {target, credentialRef: binding.credentialRef, tabId: binding.tabId, ...(knowledge ? { knowledge } : {})}, restore);
       });
     },
     replyFailed(sessionId: string): boolean { return sessions.get(sessionId)?.pty.failed === true; },

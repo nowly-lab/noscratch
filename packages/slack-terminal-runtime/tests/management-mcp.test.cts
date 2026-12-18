@@ -93,14 +93,14 @@ test('when Noscratch is not running, every tool says to start the app and nothin
   assert.equal(connects, 0);
 });
 
-function fakeService(attachments: { attachmentId: string; name: string; path: string; size: number; source: string }[] = []) {
+function fakeService(attachments: { attachmentId: string; name: string; path: string; size: number; source: string }[] = [], toolName = 'slack__send_message') {
   const calls: Record<string, unknown>[] = [];
   let roles = [
     { id: 'peer', title: '同期', description: 'd', selected: true, custom: false },
     { id: 'colleague', title: '同僚', description: 'd', selected: true, custom: false },
     { id: 'manager', title: '上司・雇用主', description: 'd', selected: false, custom: false },
   ];
-  const pending = [{ sendId: 's1', sessionId: 'a', provider: 'slack', toolName: 'slack__send_message', text: '承知しました', maxLength: 40000, state: 'waiting', createdAt: 1, attachments, maxAttachments: 10, maxAttachmentBytes: 26214400 }];
+  const pending = [{ sendId: 's1', sessionId: 'a', provider: 'slack', toolName, text: '承知しました', maxLength: 40000, state: 'waiting', createdAt: 1, attachments, maxAttachments: 10, maxAttachmentBytes: 26214400 }];
   const requester: ManagementRequester = {
     async request(command) {
       calls.push(command);
@@ -232,4 +232,13 @@ test('send shows the person the files that go with the text and sends exactly th
   assert.deepEqual(calls.filter(c => c.op === 'pending-send-confirm').map(c => c['attachmentIds']), [['file-1']]);
   const listed = await tool(client, 'noscratch_list');
   assert.match(JSON.stringify(listed.value), /報告\.pdf/);
+});
+
+test('a waiting knowledge entry is confirmed as a save into knowledge, not a send', async t => {
+  const { requester, calls } = fakeService([], 'knowledge__save');
+  const asked: string[] = [];
+  const client = await connectMcp(t, requester, { action: 'accept', content: { confirm: true } }, asked);
+  assert.equal((await tool(client, 'noscratch_send', { sessionId: 'a', sendId: 's1' })).isError, false);
+  assert.match(asked[0] ?? '', /^次の本文をナレッジに保存します。\n\n承知しました$/);
+  assert.equal(calls.filter(c => c.op === 'pending-send-confirm').length, 1);
 });

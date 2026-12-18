@@ -440,3 +440,23 @@ test('after a restart the app says how many replies came back, marks their rows 
  await ui.click(instance(ui.element.querySelector('.resumed-notice button'),ui.w.HTMLButtonElement));
  assert.equal(ui.element.querySelector('.resumed-notice'),null);
 });
+
+test('a knowledge entry waits as 保存待ち and is confirmed with 保存, without files',async t=>{
+ const confirm=deferred<Response>();
+ const knowledge:PendingSend={sendId:'save-1',sessionId:'k1',provider:'slack',toolName:'knowledge__save',text:'リリース手順',maxLength:32000,state:'waiting',createdAt:Date.now(),attachments:[],maxAttachments:0,maxAttachmentBytes:0};
+ const state=hub({sessions:[fakeSession('k1')],replies:[{...replyMeta('k1','slack','#design','claude',minutesAgo(2)),purpose:'knowledge'}],pending:[knowledge]},c=>c.op==='pending-send-confirm'?confirm.promise:null);
+ const ui=await mountNative(t,state);
+ assert.match(ui.row('k1').textContent??'',/保存待ち/);assert.doesNotMatch(ui.row('k1').textContent??'',/送信待ち/);
+ assert.match(ui.text('.send-bar'),/ナレッジの保存.*#design/);assert.doesNotMatch(ui.text('.send-bar'),/送信/);
+ assert.match(ui.text('.send-count'),/6 \/ 32000/);
+ assert.equal(ui.element.querySelector('.attachment-bar'),null);
+ assert.match(ui.text('.send-hint'),/⌘Enterで保存/);
+ await ui.type('リリース手順\n補足');await ui.commandEnter();
+ assert.deepEqual(state.commands.filter(c=>c.op==='pending-send-confirm').map(c=>c.text),['リリース手順\n補足']);
+ // The service reports the result first; the confirm response must not overwrite it.
+ await ui.emit({type:'send-result',sessionId:'k1',sendId:'save-1',ok:true,code:'KNOWLEDGE_EXISTS'});
+ await ui.act(async()=>{confirm.resolve({ok:true,value:null});await new Promise(r=>setImmediate(r));});
+ await ui.emit({type:'pending-send',sessionId:'k1',send:null});
+ assert.match(ui.element.textContent??'',/保存済みのナレッジです/);
+ assert.equal([...ui.element.querySelectorAll('button')].some(b=>b.textContent?.trim()==='保存'),false,'the panel closed');
+});

@@ -4,7 +4,10 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { createReplySessionStore, type SavedReply } from '../src/reply-sessions.cjs';
+import { createReplySessionStore, restoreReplies, savedReplies, type SavedReply } from '../src/reply-sessions.cjs';
+import { createReplyDirectory } from '../src/reply-directory.cjs';
+import type { BindingInput } from '../src/sessions.cjs';
+import type { ManagementEvent } from '../src/types.cjs';
 import { defaultPreferences } from '../src/reply-preferences.cjs';
 
 const reply = (text: string): SavedReply => ({
@@ -75,4 +78,63 @@ test('a link or folder in the file\'s place is refused, never deleted or followe
     assert.ok(fs.statSync(file).isDirectory());
     assert.deepEqual(errors, ['WRITE_FAILED', 'WRITE_FAILED']);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a knowledge reply keeps its source and purpose across a restart', async () => {
+  const dir = profile();
+  try {
+    const knowledge = { sourceUrl: 'https://app.slack.com/client/T1/C1', sourceTitle: 'general - Slack' };
+    const base = reply('x');
+    const [saved] = savedReplies({
+      restorable: [{ sessionId: base.sessionId, title: 'ナレッジ · Acme', cwd: base.cwd, llm: base.llm, roles: base.roles, conversationId: base.conversationId, target: base.target, tabId: base.tabId, principal: base.principal, knowledge }],
+      metas: [{ sessionId: base.sessionId, generation: 'g', provider: 'slack', workspaceName: 'Acme', conversationLabel: 'Acme', llm: 'claude', startedAt: 1, purpose: 'knowledge' }],
+      pending: () => null,
+    });
+    const store = createReplySessionStore({ profile: dir, onError: () => {} });
+    assert.equal(store.save([saved]), true);
+    const [loaded] = createReplySessionStore({ profile: dir }).load();
+    assert.deepEqual(loaded.knowledge, knowledge);
+    assert.equal(loaded.meta.purpose, 'knowledge');
+    const bindings: BindingInput[] = [], events: ManagementEvent[] = [];
+    const directory = createReplyDirectory();
+    const restored = await restoreReplies({
+      saved: [loaded], directory, now: () => 5,
+      bindings: { registerCapture: () => 'ref' }, pending: { restore: () => assert.fail('no waiting save') },
+      manager: {
+        appId: 'app',
+        async createReplySession(_client, _command, binding) { bindings.push(binding); return { ok: true, value: { id: loaded.sessionId, generation: 'g2', title: '', cwd: '/tmp', state: 'running', exitCode: null, controller: null, cols: 1, rows: 1, sequence: 0 } }; },
+        publish: event => { events.push(event); },
+      },
+    });
+    assert.equal(restored, 1);
+    assert.deepEqual(bindings[0].knowledge, knowledge);
+    assert.equal(directory.list()[0].purpose, 'knowledge');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+// A waiting send is restored only into a session of its own kind: a save into a knowledge LLM,
+// a provider send into a reply. A hand-edited file cannot make a knowledge LLM send to Slack.
+test('a waiting send of the other kind is dropped on restore', async () => {
+  const knowledge = { sourceUrl: 'https://app.slack.com/client/T1/C1', sourceTitle: 'general - Slack' };
+  const save = { sendId: randomUUID(), provider: 'slack' as const, toolName: 'knowledge__save', text: 's', createdAt: 1, attempt: 0, files: [] };
+  const cases: { reply: SavedReply; restored: string[] }[] = [
+    { reply: { ...reply('send'), knowledge, meta: { ...reply('x').meta, purpose: 'knowledge' } }, restored: [] },
+    { reply: { ...reply('send'), knowledge, meta: { ...reply('x').meta, purpose: 'knowledge' }, pending: save }, restored: ['knowledge__save'] },
+    { reply: { ...reply('send'), pending: save }, restored: [] },
+    { reply: reply('send'), restored: ['slack__send_message'] },
+  ];
+  for (const { reply: saved, restored } of cases) {
+    const tools: string[] = [];
+    const count = await restoreReplies({
+      saved: [saved], directory: createReplyDirectory(), now: () => 5,
+      bindings: { registerCapture: () => 'ref' }, pending: { restore: (binding, waiting) => { tools.push(waiting.toolName); const { files: _files, attempt: _attempt, ...rest } = waiting; return { ...rest, sessionId: binding.sessionId, maxLength: 32000, state: 'waiting', attachments: [], maxAttachments: 0, maxAttachmentBytes: 0 }; } },
+      manager: {
+        appId: 'app',
+        async createReplySession() { return { ok: true, value: { id: saved.sessionId, generation: 'g2', title: '', cwd: '/tmp', state: 'running', exitCode: null, controller: null, cols: 1, rows: 1, sequence: 0 } }; },
+        publish: () => {},
+      },
+    });
+    assert.equal(count, 1, 'the reply itself always comes back');
+    assert.deepEqual(tools, restored, saved.pending?.toolName);
+  }
 });

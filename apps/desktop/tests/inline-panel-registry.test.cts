@@ -23,7 +23,7 @@ interface Deps{extensionId:string;bootstrap:()=>Promise<{runtimeVersion:string;i
 const origin='chrome-extension://owned',page={id:'owned',url:'https://app.slack.com/client/T123456/C123456',tab:{id:7},frameId:0,documentId:'parent-document'};
 const context=(ts='1710000000.000001')=>({workspaceId:'T123456',workspaceName:'Fixture',channelId:'C123456',messageTs:ts,threadTs:ts,messages:[{ts,author:'a',text:'private conversation must never persist'}],completeness:'partial',note:''});
 const session=(id:string):Session=>({id,generation:'gen-'+id,title:'Codex',cwd:'/private/fixture',state:'running',exitCode:null,controller:null,cols:100,rows:28,sequence:0});
-function fixture(){let saved:unknown={version:1,records:[]},live=true;const commands:Command[]=[],events=new Set<Listener>(),closedListeners=new Set<()=>void>(),notifications:{owner:unknown;m:unknown}[]=[];const sessions=new Map<string,Session>();const connection:Connection={identity:{appId:'runtime',clientId:'background',cwd:'/private/fixture'},closed:false,subscribe(fn){events.add(fn);return()=>events.delete(fn);},onClose(fn){closedListeners.add(fn);return()=>closedListeners.delete(fn);},close(){this.closed=true;for(const fn of closedListeners)fn();closedListeners.clear();},async request(raw){if(this.closed)throw Error('DISCONNECTED');const c=shape(Command,raw);commands.push(c);if(c.op==='list')return {ok:true,value:{appId:'runtime',sessions:[...sessions.values()]}};if(c.op==='reply-start'){const s=session('s'+sessions.size);sessions.set(s.id,s);return {ok:true,value:s};}return {ok:true,value:null};}};
+function fixture(){let saved:unknown={version:1,records:[]},live=true;const commands:Command[]=[],events=new Set<Listener>(),closedListeners=new Set<()=>void>(),notifications:{owner:unknown;m:unknown}[]=[];const sessions=new Map<string,Session>();const connection:Connection={identity:{appId:'runtime',clientId:'background',cwd:'/private/fixture'},closed:false,subscribe(fn){events.add(fn);return()=>events.delete(fn);},onClose(fn){closedListeners.add(fn);return()=>closedListeners.delete(fn);},close(){this.closed=true;for(const fn of closedListeners)fn();closedListeners.clear();},async request(raw){if(this.closed)throw Error('DISCONNECTED');const c=shape(Command,raw);commands.push(c);if(c.op==='list')return {ok:true,value:{appId:'runtime',sessions:[...sessions.values()]}};if(c.op==='reply-start'||c.op==='knowledge-start'){const s=session('s'+sessions.size);sessions.set(s.id,s);return {ok:true,value:s};}return {ok:true,value:null};}};
  const deps:Deps={extensionId:'owned',bootstrap:async()=>({runtimeVersion:'0.5.6',instanceId:'runtime',endpoint:'ws://127.0.0.1:123/terminal',publicKey:'key',deviceToken:'private-device-token'}),connect:async()=>connection,resume:async(_b,c)=>{const id=shape(Target,c).sessionId;return live?(typeof id==='string'?sessions.get(id):undefined)||null:null;},read:async()=>structuredClone(saved),write:async v=>{saved=structuredClone(v);},notifyParent:async(owner,m)=>notifications.push({owner,m}),now:()=>1000};
  return {deps,connection,commands,sessions,events,notifications,saved:()=>shape(Store,saved),setSaved:(v:unknown)=>saved=v,setLive:(v:boolean)=>live=v};}
 const open=(ctx:Record<string,unknown>=context())=>({type:'inline:open',panelId:randomUUID(),requestId:randomUUID(),issuedAt:1000,captureId:randomUUID(),context:ctx});
@@ -204,4 +204,24 @@ test('a replaced session at the same key is not deleted by a snapshot of the old
  h.sessions.delete('s0');h.sessions.set('filler',session('filler'));await r.handle(open(),page);const replaced=h.saved().records.length;assert.match(JSON.stringify(h.saved()),/"sessionId":"s1"/);
  release();await listing;
  assert.equal(h.saved().records.length,replaced,'the newer session at the same message keeps its record');
+});
+
+const titled={...page,tab:{id:7,url:'https://app.slack.com/client/T123456/C123456',title:'general - Slack'}};
+const knowledgeOpen=(excerpt='残したい要点')=>({...open(),knowledge:{excerpt}});
+test('a bookmark starts knowledge-start with the page as source, separate from the reply on the same message',async()=>{
+ const h=fixture(),raw:Record<string,string|number|object>[]=[];const original=h.connection.request;h.connection.request=async c=>{raw.push(z.record(z.string(),z.union([z.string(),z.number(),z.object({}).loose()])).parse(c));return original.call(h.connection,c);};
+ const r=load().createInlineRegistry({...h.deps,bootstrap:async()=>({runtimeVersion:'0.6.12',instanceId:'runtime',endpoint:'ws://127.0.0.1:123/terminal',publicKey:'key',deviceToken:'private-device-token'})});
+ const reply=shape(Opened,await r.handle(open(),titled)),knowledge=shape(Opened,await r.handle(knowledgeOpen(),titled));
+ assert.equal(reply.status,'ready');assert.equal(knowledge.status,'ready');assert.notEqual(knowledge.key,reply.key);assert.notEqual(knowledge.sessionId,reply.sessionId);
+ const started=raw.map(c=>shape(z.object({op:z.string(),knowledge:z.object({excerpt:z.string(),sourceUrl:z.string(),sourceTitle:z.string()}).optional()}),c)).filter(c=>c.op==='knowledge-start');
+ assert.equal(started.length,1);assert.deepEqual(started[0]?.knowledge,{excerpt:'残したい要点',sourceUrl:'https://app.slack.com/client/T123456/C123456',sourceTitle:'general - Slack'});
+ assert.equal(shape(Opened,await r.handle(knowledgeOpen(),titled)).key,knowledge.key);
+ assert.equal(raw.filter(c=>shape(Command,c).op==='knowledge-start').length,1,'the running knowledge LLM is reused');
+ const listed=z.array(z.object({key:z.string(),purpose:z.string().optional()})).parse(await load().createInlineRegistry(h.deps).handle({type:'inline:list'},titled));
+ assert.deepEqual(listed.map(e=>e.purpose).sort(),['knowledge',undefined].sort());
+});
+test('an app too old for knowledge-start asks for an update and starts nothing',async()=>{
+ const h=fixture(),r=load().createInlineRegistry({...h.deps,bootstrap:async()=>({runtimeVersion:'0.6.11',instanceId:'runtime',endpoint:'ws://127.0.0.1:123/terminal',publicKey:'key',deviceToken:'private-device-token'})});
+ await assert.rejects(async()=>{await r.handle(knowledgeOpen(),titled);},/UPGRADE_REQUIRED/);
+ assert.equal(h.commands.some(c=>c.op==='knowledge-start'),false);
 });

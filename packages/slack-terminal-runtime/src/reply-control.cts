@@ -2,6 +2,7 @@
 // management connections here, except reveal, which the browser chip may ask
 // for; every result is a protocol Response.
 import { errorCode } from './errors.cjs';
+import { KNOWLEDGE_MESSAGES } from './knowledge.cjs';
 import type { PendingSends } from './pending-sends.cjs';
 import type { ReplyDirectory } from './reply-directory.cjs';
 import type { ManagementEvent, Response, Session, Target } from './types.cjs';
@@ -27,6 +28,9 @@ export type ReplyControlOptions = {
   focusTab?: (tab: ReplyTab) => Promise<'ok' | 'TAB_CLOSED'>;
 };
 const messages: Record<string, string> = {
+  ...KNOWLEDGE_MESSAGES,
+  KNOWLEDGE_UNAVAILABLE: 'ナレッジを保存できません。Noscratch アプリを更新してください。',
+  KNOWLEDGE_FAILED: 'ナレッジを保存できませんでした。',
   NOT_FOUND: '対象が見つかりません。',
   ALREADY_SENDING: '送信中です。',
   TEXT_EMPTY: '本文が空です。',

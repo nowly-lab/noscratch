@@ -21,7 +21,7 @@
         "loopback WebSocket",
         "executeRequest",
         "x__open_composer の結果を検証し、X 公式投稿画面を新しいタブで開く",
-        "選択文字の右クリックメニューからナレッジ保存を要求する（knowledge-save のみ）"
+        "メッセージのしおりボタンからナレッジ作成の LLM を起動する（knowledge-start）"
       ],
       "domains": [
         "setup",
@@ -42,8 +42,8 @@
           "role": "rule"
         },
         {
-          "path": "apps/browser-extension/terminal/knowledge-capture.ts",
-          "symbol": "createKnowledgeCapture",
+          "path": "apps/browser-extension/terminal/inline-panels.ts",
+          "symbol": "knowledgeButton",
           "role": "rule"
         }
       ],
@@ -82,8 +82,7 @@
           "symbol": "createKnowledgeStore",
           "role": "persistence"
         }
-      ],
-      "changed": true
+      ]
     },
     {
       "id": "gateway",
@@ -112,8 +111,7 @@
           "symbol": "createProviderDispatcher",
           "role": "rule"
         }
-      ],
-      "changed": true
+      ]
     },
     {
       "id": "bridge",
@@ -222,8 +220,7 @@
           "symbol": "checkLlmReadiness",
           "role": "rule"
         }
-      ],
-      "changed": true
+      ]
     },
     {
       "id": "installation",
