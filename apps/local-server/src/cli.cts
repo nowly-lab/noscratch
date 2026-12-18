@@ -230,7 +230,7 @@ async function runCli(argv: string[], dependencies: CliDependencies = {}): Promi
       write({ workspaceId: key, ...value });
       return 0;
     }
-    if (command === "knowledge") return knowledgeCommand(profile, args, write, stderr);
+    if (command === "knowledge") return knowledgeCommand(args, write, stderr);
     if (command === "mcp" && args.length === 0) {
       await (dependencies.mcp || serveMcp)({ profile });
       return 0;
@@ -262,7 +262,7 @@ async function runCli(argv: string[], dependencies: CliDependencies = {}): Promi
       return 0;
     }
     throw invalidArgument(
-      "Usage: slack-terminal serve|start|status|stop|doctor|mcp|install [--artifact <absolute-dir>] [--stage]|workspace set <key> <path>|knowledge list [--query <text>]|knowledge show <id> [--profile <absolute-path>]",
+      "Usage: slack-terminal serve|start|status|stop|doctor|mcp|install [--artifact <absolute-dir>] [--stage]|workspace set <key> <path>|knowledge list [--query <text>] [--folder <absolute-path>]|knowledge show <id> [--folder <absolute-path>] [--profile <absolute-path>]",
     );
   } catch (error) {
     const code = field(error, "code");
@@ -275,23 +275,33 @@ async function runCli(argv: string[], dependencies: CliDependencies = {}): Promi
     return 1;
   }
 }
-// Saved knowledge, read offline from the profile (no service needed). Entries saved without a
-// workspace are listed too: this is where they can be read. Store failures are reported by
-// fixed code and message only.
+// Saved knowledge, read offline from a working folder's knowledge/ (no service needed): --folder,
+// or the folder the command runs in. Entries saved without a workspace (before this moved out of
+// the profile) are listed too. Store failures are reported by fixed code and message only.
 const knowledgeView = (entry: KnowledgeIndexEntry) => {
   const { digest: _digest, ...rest } = entry;
   return { ...rest, savedAt: new Date(entry.savedAt).toISOString() };
 };
-function knowledgeCommand(profile: string, args: string[], write: (value: object) => void, stderr: { write(value: string): void }): number {
+const KNOWLEDGE_USAGE = "Usage: slack-terminal knowledge list [--query <text>] [--folder <absolute-path>]|knowledge show <id> [--folder <absolute-path>]";
+function knowledgeCommand(argv: string[], write: (value: object) => void, stderr: { write(value: string): void }): number {
+  const args = [...argv];
+  let folder = process.cwd();
+  const at = args.indexOf("--folder");
+  if (at !== -1) {
+    const given = args[at + 1];
+    if (given === undefined || !path.isAbsolute(given)) throw invalidArgument(KNOWLEDGE_USAGE);
+    folder = given;
+    args.splice(at, 2);
+  }
   const [subcommand, ...rest] = args;
   let run: () => object;
   if (subcommand === "list" && (rest.length === 0 || (rest.length === 2 && rest[0] === "--query" && rest[1] !== undefined))) {
     const query = rest[1];
-    run = () => ({ directory: knowledgeDirectory(profile), entries: createKnowledgeStore({ folder: profile }).search({ limit: 2000, ...(query === undefined ? {} : { query }) }).map(knowledgeView) });
+    run = () => ({ directory: knowledgeDirectory(folder), entries: createKnowledgeStore({ folder }).search({ limit: 2000, ...(query === undefined ? {} : { query }) }).map(knowledgeView) });
   } else if (subcommand === "show" && rest.length === 1 && rest[0] !== undefined) {
     const id = rest[0];
-    run = () => { const { text, ...entry } = createKnowledgeStore({ folder: profile }).read(id); return { entry: { ...knowledgeView(entry), text } }; };
-  } else throw invalidArgument("Usage: slack-terminal knowledge list [--query <text>]|knowledge show <id> [--profile <absolute-path>]");
+    run = () => { const { text, ...entry } = createKnowledgeStore({ folder }).read(id); return { entry: { ...knowledgeView(entry), text } }; };
+  } else throw invalidArgument(KNOWLEDGE_USAGE);
   let value: object;
   try { value = run(); }
   catch (error) { stderr.write(JSON.stringify(knowledgeFailure(error)) + "\n"); return 1; }
