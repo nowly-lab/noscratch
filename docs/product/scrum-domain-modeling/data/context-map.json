@@ -219,8 +219,7 @@
           "symbol": "checkLlmReadiness",
           "role": "rule"
         }
-      ],
-      "changed": true
+      ]
     },
     {
       "id": "installation",

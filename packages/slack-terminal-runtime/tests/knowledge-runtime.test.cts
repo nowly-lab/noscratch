@@ -14,15 +14,14 @@ import { KNOWLEDGE_MESSAGES, createKnowledgeStore } from '../src/knowledge.cjs';
 import type { ProviderSupervisor } from '../src/runtime.cjs';
 import type { BoundTarget } from '../src/types.cjs';
 
-// End to end through the running service: an extension still on 0.6.11 saves over the real sealed
-// WebSocket bridge (knowledge-save), and a reply LLM reads through the MCP gateway the runtime bound.
+// End to end through the running service: entries saved in a working folder are read by a reply LLM
+// through the MCP gateway the runtime bound. The 0.6.11 right-click save over the bridge is refused.
 const defined = <T,>(value: T | null | undefined, what: string): T => {
   if (value === null || value === undefined) throw Error('Missing ' + what);
   return value;
 };
 const Frame = z.looseObject({ type: z.string(), id: z.string().optional(), challenge: z.string().optional(), response: z.unknown().optional() });
 type Frame = z.infer<typeof Frame>;
-const Saved = z.looseObject({ ok: z.literal(true), value: z.strictObject({ knowledge: z.looseObject({ id: z.string() }), created: z.boolean() }) });
 const ToolText = z.looseObject({ isError: z.boolean().optional(), content: z.array(z.looseObject({ type: z.string(), text: z.string() })).min(1) });
 const Listed = z.looseObject({ ok: z.literal(true), entries: z.array(z.looseObject({ id: z.string() })) });
 const Read = z.looseObject({ ok: z.literal(true), entry: z.looseObject({ id: z.string(), text: z.string() }) });
@@ -87,24 +86,26 @@ async function startRuntime(t: TestContext) {
   return { rt, tokens, endpoint: new URL(defined(descriptor.mcpEndpoint, 'MCP endpoint')) };
 }
 
-test('a selection saved through the extension bridge goes to the workspace folder and is readable only by replies bound to the same provider and workspace', { timeout: 20000 }, async t => {
+test('knowledge saved in a working folder is readable only by replies in that folder bound to the same provider and workspace', { timeout: 20000 }, async t => {
   const { rt, tokens, endpoint } = await startRuntime(t);
   const shared = workFolder(t);
 
-  // 1. Both slack workspaces use one working folder (the person chose it in the panel); a selection saved over
-  // the bridge goes there. A page without a workspace has no working folder and is refused.
+  // 1. Both slack workspaces use one working folder (the person chose it in the panel); entries of
+  // both, and of another provider, are saved there.
   const device = await extensionDevice(rt);
   t.after(() => device.close());
   for (const workspaceId of [target.workspaceId, 'T999999']) {
     const set = await rt.command('panel', 'workspace-folder', { requestId: `folder-${workspaceId}`, workspace: { workspaceId, workspaceName: workspaceId }, cwd: shared }, 'owner');
     assert.equal(set.ok, true, JSON.stringify(set));
   }
-  const save = async (requestId: string, provider: string, workspaceId: string | null, text: string) =>
-    Saved.parse(await device.request({ op: 'knowledge-save', requestId, knowledge: { provider, workspaceId, text, sourceUrl: `https://example.invalid/${requestId}`, sourceTitle: requestId } })).value.knowledge.id;
+  const store = createKnowledgeStore({ folder: shared });
+  const save = async (requestId: string, provider: 'slack' | 'gmail', workspaceId: string, text: string) =>
+    (await store.save({ provider, workspaceId, text, sourceUrl: `https://example.invalid/${requestId}`, sourceTitle: requestId })).entry.id;
   const own = await save('own', 'slack', target.workspaceId, 'リリース手順\n1. タグを打つ');
   const sameIdOtherProvider = await save('gmail-same-id', 'gmail', target.workspaceId, '別サービスの本文');
   const otherWorkspace = await save('other-workspace', 'slack', 'T999999', '別ワークスペースの本文');
-  assert.equal(Failed.parse(await device.request({ op: 'knowledge-save', requestId: 'no-workspace', knowledge: { provider: 'slack', workspaceId: null, text: 'ワークスペースなしの本文', sourceUrl: 'https://example.invalid/none', sourceTitle: 'none' } })).code, 'INVALID_REQUEST');
+  // The 0.6.11 right-click save is refused with an update request, and writes nothing.
+  assert.equal(Failed.parse(await device.request({ op: 'knowledge-save', requestId: 'legacy', knowledge: { provider: 'slack', workspaceId: target.workspaceId, text: '古い保存', sourceUrl: 'https://example.invalid/legacy', sourceTitle: 'legacy' } })).code, 'EXTENSION_UPDATE_REQUIRED');
   assert.equal(createKnowledgeStore({ folder: shared }).search({ limit: 50 }).length, 3);
   assert.equal(fs.existsSync(path.join(rt.profile, 'knowledge')), false, 'nothing is saved in the profile');
 

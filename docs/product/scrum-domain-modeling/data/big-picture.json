@@ -3844,8 +3844,7 @@
           "symbol": "KNOWLEDGE_ENTRY_LIMIT",
           "role": "rule"
         }
-      ],
-      "changed": true
+      ]
     },
     {
       "id": "kn-saved-event",
@@ -4109,8 +4108,7 @@
           "symbol": "filesKnowledge",
           "role": "rule"
         }
-      ],
-      "changed": true
+      ]
     },
     {
       "id": "nomcp-read-hotspot",
