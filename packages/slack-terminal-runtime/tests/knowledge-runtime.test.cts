@@ -14,8 +14,8 @@ import { KNOWLEDGE_MESSAGES, createKnowledgeStore } from '../src/knowledge.cjs';
 import type { ProviderSupervisor } from '../src/runtime.cjs';
 import type { BoundTarget } from '../src/types.cjs';
 
-// End to end through the running service: an extension still on 0.6.11 saves over the real sealed
-// WebSocket bridge (knowledge-save), and a reply LLM reads through the MCP gateway the runtime bound.
+// End to end through the running service: entries saved in a working folder are read by a reply LLM
+// through the MCP gateway the runtime bound. The 0.6.11 right-click save over the bridge is refused.
 const defined = <T,>(value: T | null | undefined, what: string): T => {
   if (value === null || value === undefined) throw Error('Missing ' + what);
   return value;
@@ -99,12 +99,14 @@ test('a selection saved through the extension bridge goes to the workspace folde
     const set = await rt.command('panel', 'workspace-folder', { requestId: `folder-${workspaceId}`, workspace: { workspaceId, workspaceName: workspaceId }, cwd: shared }, 'owner');
     assert.equal(set.ok, true, JSON.stringify(set));
   }
-  const save = async (requestId: string, provider: string, workspaceId: string | null, text: string) =>
-    Saved.parse(await device.request({ op: 'knowledge-save', requestId, knowledge: { provider, workspaceId, text, sourceUrl: `https://example.invalid/${requestId}`, sourceTitle: requestId } })).value.knowledge.id;
+  const store = createKnowledgeStore({ folder: shared });
+  const save = async (requestId: string, provider: 'slack' | 'gmail', workspaceId: string, text: string) =>
+    (await store.save({ provider, workspaceId, text, sourceUrl: `https://example.invalid/${requestId}`, sourceTitle: requestId })).entry.id;
   const own = await save('own', 'slack', target.workspaceId, 'リリース手順\n1. タグを打つ');
   const sameIdOtherProvider = await save('gmail-same-id', 'gmail', target.workspaceId, '別サービスの本文');
   const otherWorkspace = await save('other-workspace', 'slack', 'T999999', '別ワークスペースの本文');
-  assert.equal(Failed.parse(await device.request({ op: 'knowledge-save', requestId: 'no-workspace', knowledge: { provider: 'slack', workspaceId: null, text: 'ワークスペースなしの本文', sourceUrl: 'https://example.invalid/none', sourceTitle: 'none' } })).code, 'INVALID_REQUEST');
+  // The 0.6.11 right-click save is refused with an update request, and writes nothing.
+  assert.equal(Failed.parse(await device.request({ op: 'knowledge-save', requestId: 'legacy', knowledge: { provider: 'slack', workspaceId: target.workspaceId, text: '古い保存', sourceUrl: 'https://example.invalid/legacy', sourceTitle: 'legacy' } })).code, 'EXTENSION_UPDATE_REQUIRED');
   assert.equal(createKnowledgeStore({ folder: shared }).search({ limit: 50 }).length, 3);
   assert.equal(fs.existsSync(path.join(rt.profile, 'knowledge')), false, 'nothing is saved in the profile');
 

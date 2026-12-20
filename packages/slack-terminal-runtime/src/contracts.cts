@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { ReplyContext, WorkspaceFolder } from "./reply-contracts.cjs";
 import {Provider,Preferences,Role} from './reply-preferences-contracts.cjs';
-import { KnowledgeDraft, KnowledgeIndexEntry, KnowledgeStart } from './knowledge-contracts.cjs';
+import { KnowledgeIndexEntry, KnowledgeStart } from './knowledge-contracts.cjs';
 import type { PendingSend as PendingSendValue, ReplyMeta as ReplyMetaValue, Command as CommandValue, Session as SessionValue, Snapshot as SnapshotValue, Response as ResponseValue, TerminalEvent, ManagementEvent as ManagementEventValue, ServerEvent as ServerEventValue } from "./types.cjs";
 const id = z.string().min(1).max(128);
 const base = { appId: id };
@@ -12,7 +12,6 @@ export const Command: z.ZodType<CommandValue> = z.discriminatedUnion("op", [
   z.strictObject({op:z.literal("reply-preferences"),...base,provider:Provider,preferences:Preferences.optional()}),
   z.strictObject({ op: z.literal("choose-directory"), ...base, requestId: id }),
   // Saves text as knowledge directly; kept for 0.6.11 extensions (newer ones start a knowledge LLM).
-  z.strictObject({ op: z.literal("knowledge-save"), ...base, requestId: id, knowledge: KnowledgeDraft }),
   z.strictObject({ op: z.literal("reply-start"), ...base, requestId: id, issuedAt: z.number().int().nonnegative(), captureId: id, context: ReplyContext }),
   // A message's bookmark: starts an LLM that writes a knowledge entry with the user; saved only on 「保存」.
   z.strictObject({ op: z.literal("knowledge-start"), ...base, requestId: id, issuedAt: z.number().int().nonnegative(), captureId: id, context: ReplyContext, knowledge: KnowledgeStart }),

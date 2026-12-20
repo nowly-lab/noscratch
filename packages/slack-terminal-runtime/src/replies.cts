@@ -9,7 +9,6 @@ import { createReplyReceipts } from './reply-receipts.cjs';
 import {createSettings,providerFor,type Settings} from './settings.cjs';
 import {createReplyPreferences,defaultPreferences} from './reply-preferences.cjs';
 import { errorCode, errorMessage } from './errors.cjs';
-import { knowledgeFailure, knowledgeStores, type KnowledgeStore } from './knowledge.cjs';
 import { goneDirectory, resolveReplyFolder, usableDirectory } from './reply-folder.cjs';
 import { OUTBOX_PLACEHOLDER, OUTBOX_SHELL_PLACEHOLDER } from './outbox.cjs';
 import type { ToolMode } from './tool-mode.cjs';
@@ -30,8 +29,6 @@ export type ReplyManagerOptions = {
   checkLlm?: (llm: Llm) => Promise<LlmReadiness>;
   now?: () => number;
   directory?: ReplyDirectory;
-  /** The saved knowledge of a working folder (knowledge.cts knowledgeStores). */
-  knowledgeAt?: (folder: string) => KnowledgeStore;
   /** 'files' (no-MCP mode): prompts name the outbox files instead of the MCP tools. */
   toolMode?: ToolMode;
 };
@@ -131,7 +128,7 @@ ${JSON.stringify(context)}`;
 
 ${JSON.stringify(context)}`;
 }
-export function createReplyManager({ manager, userData, chooseDirectory, defaultDirectory, temporaryDirectory = path.join(os.tmpdir(), 'noscratch-workspaces'), resolveCapture, checkLlm, now = Date.now, directory = createReplyDirectory(), knowledgeAt = knowledgeStores().at, toolMode = 'mcp' }: ReplyManagerOptions) {
+export function createReplyManager({ manager, userData, chooseDirectory, defaultDirectory, temporaryDirectory = path.join(os.tmpdir(), 'noscratch-workspaces'), resolveCapture, checkLlm, now = Date.now, directory = createReplyDirectory(), toolMode = 'mcp' }: ReplyManagerOptions) {
   const preferences=createReplyPreferences({profile:userData});
   const listeners = new Set<(event: ServerEvent) => void>();
   const publish = (event: ManagementEvent) => {
@@ -203,21 +200,6 @@ export function createReplyManager({ manager, userData, chooseDirectory, default
         try{const prefs=preferences.read(c.provider);
           return {ok:true,value:{provider:c.provider,preferences:prefs,engine:await checkLlm(c.llm||prefs.llm)}};
         }finally{release();}
-      }
-      if(c.op==='knowledge-save'){
-        if(c.appId!==manager.appId)return {ok:false,code:'STALE_APP',message:'Macアプリに再接続してください。'};
-        // Every failure here crosses to the extension as a known code and its fixed message only.
-        let release: () => void;
-        try{release=manager.beginUpdateWork();}catch(error){return {ok:false,...knowledgeFailure(error)};}
-        try{
-          // Saved in the workspace's working folder, resolved as reply-start does. A page with no
-          // workspace has no working folder.
-          const workspaceId=c.knowledge.workspaceId;
-          if(!workspaceId||!settings)throw Object.assign(Error('no working folder'),{code:'INVALID_REQUEST'});
-          const folder=replyFolder(settings,{workspaceId,workspaceName:workspaceId},preferences.read(c.knowledge.provider).cwd??null,c.knowledge.provider);
-          const {entry,created}=await knowledgeAt(folder).save(c.knowledge);return {ok:true,value:{knowledge:entry,created}};}
-        catch(error){return {ok:false,...knowledgeFailure(error)};}
-        finally{release();}
       }
       if(c.op==="reply-preferences"){if(c.appId!==manager.appId)return {ok:false,code:"STALE_APP",message:"再接続してください。"};try{return {ok:true,value:{provider:c.provider,preferences:c.preferences?preferences.save(c.provider,c.preferences):preferences.read(c.provider)}};}catch(error){return {ok:false,code:"PREFERENCES_INVALID",message:errorMessage(error) ?? ''};}}
       if (c.op !== "reply-start" && c.op !== "knowledge-start" && c.op !== "workspace-folder" && c.op !== "choose-directory") return manager.request(clientId, c, principal);

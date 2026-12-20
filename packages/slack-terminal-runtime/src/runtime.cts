@@ -126,7 +126,6 @@ export async function createRuntime({
     manager: base,
     toolMode,
     directory,
-    knowledgeAt: folder => knowledge.at(folder),
     userData: profile,
     checkLlm,
     defaultDirectory: defaultCwd,

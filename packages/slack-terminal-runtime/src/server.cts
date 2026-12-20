@@ -76,7 +76,7 @@ const managementEvents = new Set<string>(MANAGEMENT_EVENT_TYPES);
 const managementCommands = new Set(["reply-list", "pending-send-confirm", "pending-send-attach", "pending-send-detach", "pending-send-cancel", "reply-focus-tab"]);
 // A device issued through extension bootstrap may only do what the owned extension does.
 // It never creates shells, types into sessions or reads other sessions' output.
-const extensionCommands = new Set(["list", "reply-start", "stop", "reply-preferences", "reply-readiness", "knowledge-save", "knowledge-start"]);
+const extensionCommands = new Set(["list", "reply-start", "stop", "reply-preferences", "reply-readiness", "knowledge-start"]);
 // Chrome profile devices stored before scopes existed are extension bootstrap devices.
 const EXTENSION_DEVICE_LABEL = "Chrome profile";
 const ListValue = z.strictObject({ appId: z.string(), sessions: z.array(Session) });
@@ -160,6 +160,8 @@ export function createTerminalServer({
   }
   function extensionRefusal(auth: Device, op: string | undefined, command: object): Response | null {
     if (auth.scope !== "extension") return null;
+    // The 0.6.11 right-click save, removed in 0.6.14: the extension says this to the person.
+    if (op === "knowledge-save") return { ok: false, code: "EXTENSION_UPDATE_REQUIRED", message: "右クリックからの保存は終わりました。Chrome拡張を更新して、メッセージのしおりボタンから保存してください。" };
     if (op === undefined || !extensionCommands.has(op)) return { ok: false, code: "UNAUTHORIZED", message: "Extension devices cannot run this command" };
     if (op === "stop" && !ownsReply("sessionId" in command ? command.sessionId : undefined, auth.id)) return { ok: false, code: "UNAUTHORIZED", message: "Extension devices can stop only their own replies" };
     return null;
