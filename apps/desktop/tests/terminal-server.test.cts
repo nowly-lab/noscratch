@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as http from "node:http";
-import { mkdtempSync, rmSync, realpathSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, realpathSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { EventEmitter, once } from "node:events";
@@ -489,13 +489,16 @@ test("extension-scoped device saves selected text as knowledge, once per page an
     assert.equal(saved.created, true);
     assert.equal(saved.knowledge.title, "手順");
     assert.equal(saved.knowledge.workspaceId, "T123456");
-    const index = JSON.parse(readFileSync(join(stack.dir, "knowledge", "index.json"), "utf8"));
+    // Saved in the workspace's working folder (here the managed folder, <defaultDirectory>/slack/<workspace>, none being set), not the profile.
+    const knowledgeDir = join(stack.dir, "slack", "T123456", "knowledge");
+    assert.equal(existsSync(join(stack.dir, "knowledge")), false);
+    const index = JSON.parse(readFileSync(join(knowledgeDir, "index.json"), "utf8"));
     assert.deepEqual(index.entries.map((e: { id: string }) => e.id), [saved.knowledge.id]);
-    assert.match(readFileSync(join(stack.dir, "knowledge", saved.knowledge.file), "utf8"), /\n---\n\n手順\n1\. 確認する\n$/);
+    assert.match(readFileSync(join(knowledgeDir, saved.knowledge.file), "utf8"), /\n---\n\n手順\n1\. 確認する\n$/);
     const again = SavedKnowledge.parse((await request({ op: "knowledge-save", requestId: "k2", knowledge })).response.value);
     assert.deepEqual([again.created, again.knowledge.id], [false, saved.knowledge.id]);
     assert.equal(Coded.parse((await request({ op: "knowledge-save", requestId: "k3", knowledge: { ...knowledge, sourceUrl: "file:///etc/hosts" } })).response).code, "INVALID_REQUEST");
-    writeFileSync(join(stack.dir, "knowledge", "index.json"), "{broken");
+    writeFileSync(join(knowledgeDir, "index.json"), "{broken");
     const failed = (await request({ op: "knowledge-save", requestId: "k4", knowledge: { ...knowledge, text: "別の本文" } })).response;
     const coded = z.strictObject({ ok: z.literal(false), code: z.string(), message: z.string() }).parse(failed);
     assert.equal(coded.code, "KNOWLEDGE_INVALID");
