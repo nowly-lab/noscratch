@@ -11,7 +11,6 @@ export const Command: z.ZodType<CommandValue> = z.discriminatedUnion("op", [
   z.strictObject({op:z.literal("reply-readiness"),...base,provider:Provider,llm:z.enum(["claude","codex"]).optional()}),
   z.strictObject({op:z.literal("reply-preferences"),...base,provider:Provider,preferences:Preferences.optional()}),
   z.strictObject({ op: z.literal("choose-directory"), ...base, requestId: id }),
-  // Saves text as knowledge directly; kept for 0.6.11 extensions (newer ones start a knowledge LLM).
   z.strictObject({ op: z.literal("reply-start"), ...base, requestId: id, issuedAt: z.number().int().nonnegative(), captureId: id, context: ReplyContext }),
   // A message's bookmark: starts an LLM that writes a knowledge entry with the user; saved only on 「保存」.
   z.strictObject({ op: z.literal("knowledge-start"), ...base, requestId: id, issuedAt: z.number().int().nonnegative(), captureId: id, context: ReplyContext, knowledge: KnowledgeStart }),

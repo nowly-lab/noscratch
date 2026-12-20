@@ -477,16 +477,16 @@ test("extension-scoped device lists and stops only its own replies and keeps rep
     conn.ws.close();
   } finally { await stack.close(); }
 });
-const SavedKnowledge = z.strictObject({ knowledge: z.looseObject({ id: z.string(), title: z.string(), workspaceId: z.string().nullable(), file: z.string() }), created: z.boolean() });
 // The 0.6.11 right-click save is gone (0.6.14): an extension still sending it is told to update.
 test("an extension still on 0.6.11 that saves from the context menu is told to update, and nothing is saved", async () => {
   const stack = await replyStack();
   try {
     const { conn, request } = await extensionDevice(stack, "owner");
     const knowledge = { provider: "slack", workspaceId: "T123456", text: "手順\n1. 確認する", sourceUrl: "https://app.slack.com/client/T123456/C123", sourceTitle: "general - Slack" };
-    const refused = Coded.parse((await request({ op: "knowledge-save", requestId: "k1", knowledge })).response);
-    assert.equal(refused.code, "EXTENSION_UPDATE_REQUIRED");
-    assert.match(String((await request({ op: "knowledge-save", requestId: "k2", knowledge })).response.message), /Chrome拡張を更新/);
+    const refused = z.strictObject({ ok: z.literal(false), code: z.literal("EXTENSION_UPDATE_REQUIRED"), message: z.string() }).parse((await request({ op: "knowledge-save", requestId: "k1", knowledge })).response);
+    assert.match(refused.message, /Chrome拡張を更新/);
+    // The Mac app's own connection has no such command at all.
+    assert.equal(Coded.parse((await stack.management({ op: "knowledge-save", requestId: "k2", knowledge })).response).code, "INVALID_REQUEST");
     assert.equal(existsSync(join(stack.dir, "knowledge")), false);
     assert.equal(existsSync(join(stack.dir, "slack", "T123456", "knowledge")), false);
     conn.ws.close();
