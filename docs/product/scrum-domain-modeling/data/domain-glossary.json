@@ -754,8 +754,7 @@
           "symbol": "index.json",
           "role": "persistence"
         }
-      ],
-      "changed": true
+      ]
     },
     {
       "term": "ナレッジの詳細ファイル",
@@ -772,8 +771,7 @@
           "symbol": "renderKnowledgeMarkdown",
           "role": "persistence"
         }
-      ],
-      "changed": true
+      ]
     },
     {
       "term": "ナレッジの一覧ファイル",
@@ -790,12 +788,11 @@
           "symbol": "renderKnowledgeIndexMarkdown",
           "role": "persistence"
         }
-      ],
-      "changed": true
+      ]
     },
     {
       "term": "ナレッジのワークスペース",
-      "meaning": "保存時に記録する、返信フォルダーと同じ単位の ID（Slack はチーム、Chatwork はルーム、Gmail・X・Teams はアカウント）。ナレッジ作成の会話の固定先（返信と同じ照合を通ったもの）から決めるので、ページの表示を信じない。返信中の LLM はサービスとこの ID の組が返信の固定先と同じナレッジだけを読める（ID の形式はサービス間で重なりうる）。0.6.11 の右クリック保存で ID が読めなかったものは空で、CLI からだけ読める。",
+      "meaning": "保存時に記録する、返信フォルダーと同じ単位の ID（Slack はチーム、Chatwork はルーム、Gmail・X・Teams はアカウント）。ナレッジ作成の会話の固定先（返信と同じ照合を通ったもの）から決めるので、ページの表示を信じない。返信中の LLM はサービスとこの ID の組が返信の固定先と同じナレッジだけを読める（ID の形式はサービス間で重なりうる）。0.6.11 の右クリック保存で ID が読めなかったものは空で、CLI からだけ読める。右クリック保存（knowledge-save）は 0.6.14 で受け付けなくなり、古い拡張には Chrome 拡張の更新を求める。",
       "code": [
         "workspaceId"
       ],
@@ -808,7 +805,8 @@
           "symbol": "workspaceId",
           "role": "contract"
         }
-      ]
+      ],
+      "changed": true
     },
     {
       "term": "保存確認",
