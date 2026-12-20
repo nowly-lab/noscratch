@@ -39,7 +39,8 @@ test('in no-MCP mode a reply gets an outbox instead of an MCP credential, and se
   const outbox = defined(launched.options.outbox, 'outbox');
   assert.equal(launched.prompt, `send.md: ${outbox.dir}/send.md`);
   assert.equal(outbox.send, path.join(outbox.dir, 'send.md'));
-  assert.ok(fs.existsSync(path.join(outbox.dir, 'knowledge', 'index.md')));
+  // Saved knowledge is read from the working folder; the outbox holds no copy.
+  assert.equal(fs.existsSync(path.join(outbox.dir, 'knowledge')), false);
   fs.writeFileSync(outbox.send, 'ファイルからの返信\n');
   await until(() => JSON.stringify(rt.replyControl.list()).includes('ファイルからの返信'));
   await until(() => fs.existsSync(path.join(outbox.dir, 'result.json')));

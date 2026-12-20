@@ -17,7 +17,7 @@ export type ReplyContext = Context & (
   | { provider: "teams"; channelId: string; accountId: string }
 );
 // No-MCP mode: the folder a reply LLM writes its text to, and its files (outbox.cts).
-export type OutboxFiles = { dir: string; send: string; attachments: string; knowledge: string; result: string; knowledgeDir: string };
+export type OutboxFiles = { dir: string; send: string; attachments: string; knowledge: string; result: string };
 export type BoundTarget = {
   provider: 'slack' | 'chatwork' | 'gmail' | 'x' | 'teams'; connectionId: string; workspaceId: string;
   accountId: string; conversationId: string; threadId: string; messageId: string;

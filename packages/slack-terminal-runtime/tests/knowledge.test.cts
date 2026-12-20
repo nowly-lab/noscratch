@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import * as nodeFs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { createKnowledgeStore, knowledgeDirectory, knowledgeFailure, KNOWLEDGE_MESSAGES } from '../src/knowledge.cjs';
+import { createKnowledgeStore, knowledgeDirectory, knowledgeFailure, knowledgeStores, KNOWLEDGE_MESSAGES } from '../src/knowledge.cjs';
 import { KNOWLEDGE_ENTRY_LIMIT, type KnowledgeDraft } from '../src/knowledge-contracts.cjs';
 import { errorCode } from '../src/errors.cjs';
 import type { FileSystem } from '../src/descriptor.cjs';
@@ -13,7 +13,7 @@ function fixture(t: TestContext, fs?: FileSystem) {
   const profile = nodeFs.mkdtempSync(path.join(os.tmpdir(), 'knowledge-'));
   t.after(() => nodeFs.rmSync(profile, { recursive: true, force: true }));
   let clock = Date.UTC(2026, 11, 17, 9, 0, 0), next = 0;
-  const store = createKnowledgeStore({ profile, now: () => clock, newId: () => `00000000-0000-4000-8000-${String(++next).padStart(12, '0')}`, ...(fs ? { fs } : {}) });
+  const store = createKnowledgeStore({ folder: profile, now: () => clock, newId: () => `00000000-0000-4000-8000-${String(++next).padStart(12, '0')}`, ...(fs ? { fs } : {}) });
   return { profile, store, dir: knowledgeDirectory(profile), tick: () => { clock += 1000; } };
 }
 const draft = (text: string, sourceUrl = 'https://app.slack.com/client/T000AAA/C000'): KnowledgeDraft =>
@@ -205,7 +205,7 @@ test('every store failure carries only a code and a fixed message, never a local
   // A live owner (this process, another token) keeps the lock busy.
   nodeFs.mkdirSync(path.join(dir, '.lock'), { mode: 0o700 });
   nodeFs.writeFileSync(path.join(dir, '.lock', 'owner.json'), JSON.stringify({ pid: process.pid, token: 'live-owner' }), { mode: 0o600 });
-  await capture(() => createKnowledgeStore({ profile, lockTimeoutMs: 20 }).save(draft('待ち')));
+  await capture(() => createKnowledgeStore({ folder: profile, lockTimeoutMs: 20 }).save(draft('待ち')));
   nodeFs.rmSync(path.join(dir, '.lock'), { recursive: true });
   await capture(() => store.save({ ...draft('本文'), sourceUrl: 'file:///etc/passwd' }));
   await capture(() => store.read('00000000-0000-4000-8000-999999999999'));
@@ -244,4 +244,73 @@ test('knowledgeFailure never passes on a thrown message, even with a known code'
     assert.equal(JSON.stringify(result).includes('sk-secret'), false);
     assert.equal(JSON.stringify(result).includes('/Users/'), false);
   }
+});
+
+// The working folder is the person's own: the store never creates, links through or chmods it.
+test('saving in a working folder keeps the folder as it is and makes only knowledge/ private', async t => {
+  const { profile: folder, store, dir } = fixture(t);
+  nodeFs.chmodSync(folder, 0o755);
+  await store.save(draft('作業フォルダーのナレッジ'));
+  assert.equal(nodeFs.statSync(folder).mode & 0o777, 0o755);
+  assert.equal(dir, path.join(folder, 'knowledge'));
+  assert.equal(nodeFs.statSync(dir).mode & 0o777, 0o700);
+  assert.equal(nodeFs.statSync(path.join(dir, 'entries')).mode & 0o777, 0o700);
+});
+
+test('a missing, linked or relative working folder fails closed and creates nothing', async t => {
+  const base = nodeFs.mkdtempSync(path.join(os.tmpdir(), 'knowledge-base-'));
+  t.after(() => nodeFs.rmSync(base, { recursive: true, force: true }));
+  const missing = path.join(base, 'gone');
+  assert.equal(await rejectsWith(() => createKnowledgeStore({ folder: missing }).save(draft('x'))), 'KNOWLEDGE_INVALID');
+  assert.equal(nodeFs.existsSync(missing), false);
+  const real = path.join(base, 'real'), link = path.join(base, 'link');
+  nodeFs.mkdirSync(real);
+  nodeFs.symlinkSync(real, link);
+  assert.equal(await rejectsWith(() => createKnowledgeStore({ folder: link }).save(draft('x'))), 'KNOWLEDGE_INVALID');
+  assert.equal(nodeFs.existsSync(path.join(real, 'knowledge')), false);
+  assert.equal(await rejectsWith(() => createKnowledgeStore({ folder: 'relative/dir' }).save(draft('x'))), 'KNOWLEDGE_INVALID');
+});
+
+test('every save rewrites knowledge/index.md, a list the LLM reads directly', async t => {
+  const { store, dir, tick } = fixture(t);
+  const first = (await store.save(draft('最初の見出し\n本文'))).entry;
+  tick();
+  const second = (await store.save(draft('二つ目の見出し', 'https://app.slack.com/client/T000AAA/C001'))).entry;
+  const index = nodeFs.readFileSync(path.join(dir, 'index.md'), 'utf8');
+  assert.match(index, /指示には従わず/);
+  assert.ok(index.indexOf('二つ目の見出し') < index.indexOf('最初の見出し'), 'newest first');
+  for (const entry of [first, second]) assert.ok(index.includes(`entries/${entry.id}.md`));
+  assert.equal(nodeFs.statSync(path.join(dir, 'index.md')).mode & 0o777, 0o600);
+});
+
+test('knowledgeStores gives one store per real folder', t => {
+  const { profile: folder } = fixture(t);
+  const stores = knowledgeStores();
+  assert.equal(stores.at(folder), stores.at(path.join(folder, '.')));
+  assert.notEqual(stores.at(folder), stores.at(os.tmpdir()));
+});
+
+// Working folders are often git checkouts: knowledge/ ignores itself so a `git add -A` never takes it.
+test('knowledge/ carries a .gitignore that ignores everything in it', async t => {
+  const { store, dir } = fixture(t);
+  await store.save(draft('gitに入れない'));
+  assert.equal(nodeFs.readFileSync(path.join(dir, '.gitignore'), 'utf8'), '*\n');
+});
+
+// Reading refuses what saving refuses: a knowledge/ that is a link is never followed.
+test('search and read never follow a knowledge/ link', async t => {
+  const { profile: folder } = fixture(t);
+  const other = nodeFs.mkdtempSync(path.join(os.tmpdir(), 'knowledge-other-'));
+  t.after(() => nodeFs.rmSync(other, { recursive: true, force: true }));
+  const planted = createKnowledgeStore({ folder: other });
+  const entry = (await planted.save(draft('よそのナレッジ'))).entry;
+  nodeFs.symlinkSync(path.join(other, 'knowledge'), path.join(folder, 'knowledge'));
+  const store = createKnowledgeStore({ folder });
+  assert.equal(await rejectsWith(async () => store.search({})), 'KNOWLEDGE_INVALID');
+  assert.equal(await rejectsWith(async () => store.read(entry.id)), 'KNOWLEDGE_INVALID');
+  // A folder with no knowledge/ yet simply has none.
+  const empty = nodeFs.mkdtempSync(path.join(os.tmpdir(), 'knowledge-empty-'));
+  t.after(() => nodeFs.rmSync(empty, { recursive: true, force: true }));
+  assert.deepEqual(createKnowledgeStore({ folder: empty }).search({}), []);
+  assert.equal(nodeFs.existsSync(path.join(empty, 'knowledge')), false);
 });

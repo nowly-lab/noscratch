@@ -23,7 +23,12 @@ test('MCP mode prompts are exactly what they were before no-MCP mode', () => {
 test('no-MCP reply prompts name the outbox files instead of any tool', () => {
   const slack = replyPrompt(contexts.slack, roles, 'files');
   for (const tool of ['slack__send_message', 'knowledge__search', 'knowledge__read', '専用MCP']) assert.ok(!slack.includes(tool), tool);
-  for (const file of [`${O}/send.md`, `${O}/attachments.txt`, `${O}/result.json`, `${O}/knowledge/index.md`]) assert.ok(slack.includes(file), file);
+  for (const file of [`${O}/send.md`, `${O}/attachments.txt`, `${O}/result.json`]) assert.ok(slack.includes(file), file);
+  // Saved knowledge is read from the working folder the LLM runs in, not from the outbox.
+  assert.ok(slack.includes('作業フォルダーの knowledge/index.md'));
+  assert.ok(!slack.includes(`${O}/knowledge/`));
+  assert.ok(knowledgePrompt(contexts.slack, '残したい内容', 'files').includes('作業フォルダーの knowledge/index.md'));
+  assert.ok(!knowledgePrompt(contexts.slack, '残したい内容', 'files').includes(`${O}/knowledge/`));
   assert.match(slack, /「Noscratchアプリで内容を確認して「送信」を押してください。」/);
   assert.match(slack, /会話の続きは読めません/);
   // The conversation is still given as untrusted material.

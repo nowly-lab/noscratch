@@ -204,7 +204,7 @@
         "checkLlmReadiness",
         "サービス管理コマンド",
         "slack-terminal mcp（stdio MCP）",
-        "knowledge list / knowledge show <ID>（サービス停止中もプロファイルから読む）"
+        "knowledge list / knowledge show <ID> [--folder <作業フォルダー>]（サービス停止中も、指定した作業フォルダー、なければ今いるフォルダーの knowledge/ から読む）"
       ],
       "domains": [
         "connection",
@@ -219,7 +219,8 @@
           "symbol": "checkLlmReadiness",
           "role": "rule"
         }
-      ]
+      ],
+      "changed": true
     },
     {
       "id": "installation",

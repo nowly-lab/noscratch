@@ -38,8 +38,9 @@ export type McpGatewayOptions = {
   ledger: OperationLedger;
   activity?: (sessionId: string, type: Activity) => void;
   beginUpdateWork?: () => () => void;
-  // Saved knowledge the reply LLM may search and read, limited to the bound provider and workspace.
-  knowledge?: Pick<KnowledgeStore, 'search' | 'read'>;
+  // The saved knowledge of a working folder; the reply LLM may search and read its own folder's
+  // (replyFolder), limited to the bound provider and workspace.
+  knowledge?: (folder: string) => Pick<KnowledgeStore, 'search' | 'read'>;
   // True for an LLM started from a bookmark: no send tools; knowledge__save waits for 「保存」 in the Mac app.
   knowledgeSession?: (sessionId: string) => boolean;
 };
@@ -92,14 +93,14 @@ const KnowledgeReadArgs = z.strictObject({ id: z.string().max(64) });
 const knowledgeResult = (value: object, isError = false) => ({ isError, content: [{ type: 'text' as const, text: JSON.stringify(value) }] });
 // A store failure reaches the LLM as a known code and its fixed message only.
 const knowledgeError = (error: unknown) => knowledgeResult({ ok: false, ...knowledgeFailure(error) }, true);
-function callKnowledge(store: Pick<KnowledgeStore, 'search' | 'read'>, binding: ResolvedBinding, name: string, args: Record<string, unknown>) {
+function callKnowledge(store: Pick<KnowledgeStore, 'search' | 'read'> | null, binding: ResolvedBinding, name: string, args: Record<string, unknown>) {
   // The binding names the reply's provider and workspace; an id the store cannot scope sees nothing.
   const scope = KnowledgeScope.safeParse({ provider: binding.target.provider, workspaceId: binding.target.workspaceId });
   try {
     if (name === KNOWLEDGE_SEARCH) {
       const parsed = KnowledgeSearchArgs.safeParse(args);
       if (!parsed.success) return knowledgeError({ code: 'INVALID_REQUEST' });
-      const entries = scope.success ? store.search({ ...parsed.data, scope: scope.data }) : [];
+      const entries = scope.success && store ? store.search({ ...parsed.data, scope: scope.data }) : [];
       return knowledgeResult({
         ok: true,
         note: KNOWLEDGE_UNTRUSTED,
@@ -108,7 +109,7 @@ function callKnowledge(store: Pick<KnowledgeStore, 'search' | 'read'>, binding: 
     }
     const parsed = KnowledgeReadArgs.safeParse(args);
     if (!parsed.success) return knowledgeError({ code: 'INVALID_REQUEST' });
-    if (!scope.success) return knowledgeError({ code: 'KNOWLEDGE_NOT_FOUND' });
+    if (!scope.success || !store) return knowledgeError({ code: 'KNOWLEDGE_NOT_FOUND' });
     const { id, title, sourceTitle, sourceUrl, savedAt, text } = store.read(parsed.data.id, scope.data);
     return knowledgeResult({ ok: true, note: KNOWLEDGE_UNTRUSTED, entry: { id, title, sourceTitle, sourceUrl, savedAt: new Date(savedAt).toISOString(), text } });
   } catch (error) {
@@ -215,7 +216,7 @@ export async function createMcpGateway({ supervisor, bindings, ledger, pending, 
             activity(binding.sessionId, 'tool-start');
             const { operationId, ...args } = request.params.arguments || {};
             if (knowledge && (request.params.name === KNOWLEDGE_SEARCH || request.params.name === KNOWLEDGE_READ))
-              return callKnowledge(knowledge, binding, request.params.name, args);
+              { const folder = replyFolder(binding.sessionId); return callKnowledge(folder ? knowledge(folder) : null, binding, request.params.name, args); }
             const writing = knowledgeSession(binding.sessionId);
             const saving = request.params.name === KNOWLEDGE_SAVE_TOOL;
             if (saving && !pending) return toolFailure('CAPABILITY_UNAVAILABLE');

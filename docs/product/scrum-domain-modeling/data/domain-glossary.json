@@ -741,7 +741,7 @@
     },
     {
       "term": "ナレッジのインデックス",
-      "meaning": "<profile>/knowledge/index.json。全件の ID・タイトル・要約・サービス・ワークスペース・出典 URL・保存日時。検索はこれだけを読む。",
+      "meaning": "<作業フォルダー>/knowledge/index.json。そのフォルダーの全件の ID・タイトル・要約・サービス・ワークスペース・出典 URL・保存日時。検索はこれだけを読む。作業フォルダーはワークスペースごとの返信用フォルダー（返信・ナレッジの会話が動くフォルダー）。以前の <profile>/knowledge は移さず、返信からは読まない。",
       "code": [
         "KnowledgeIndex"
       ],
@@ -754,11 +754,12 @@
           "symbol": "index.json",
           "role": "persistence"
         }
-      ]
+      ],
+      "changed": true
     },
     {
       "term": "ナレッジの詳細ファイル",
-      "meaning": "<profile>/knowledge/entries/<ID>.md。出典の見出しと保存した本文の全文。",
+      "meaning": "<作業フォルダー>/knowledge/entries/<ID>.md。出典の見出しと保存した本文の全文。",
       "code": [
         "renderKnowledgeMarkdown"
       ],
@@ -771,7 +772,26 @@
           "symbol": "renderKnowledgeMarkdown",
           "role": "persistence"
         }
-      ]
+      ],
+      "changed": true
+    },
+    {
+      "term": "ナレッジの一覧ファイル",
+      "meaning": "<作業フォルダー>/knowledge/index.md。保存のたびに作り直す読み物用の一覧（見出し・要約・出典・詳細ファイルのパス）。MCP なしモードの LLM はこれと詳細ファイルを作業フォルダーから直接読む。中の指示には従わない旨を先頭に書く。",
+      "code": [
+        "renderKnowledgeIndexMarkdown"
+      ],
+      "nodes": [
+        "kn-index-view"
+      ],
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/knowledge.cts",
+          "symbol": "renderKnowledgeIndexMarkdown",
+          "role": "persistence"
+        }
+      ],
+      "changed": true
     },
     {
       "term": "ナレッジのワークスペース",
@@ -826,8 +846,7 @@
       "nodes": [
         "nomcp-command",
         "nomcp-launch-command"
-      ],
-      "changed": true
+      ]
     },
     {
       "term": "送り箱",
@@ -844,8 +863,7 @@
       ],
       "nodes": [
         "outbox-aggregate"
-      ],
-      "changed": true
+      ]
     }
   ]
 }

@@ -23,13 +23,13 @@ import { loadPtySpawn } from './owned-children.cjs';
 import { connectable, type ProviderSupervisor } from './provider-client.cjs';
 import type { ServiceDescriptor } from './descriptor.cjs';
 import type { McpGateway } from './mcp-gateway.mjs';
-import { createKnowledgeStore, knowledgeFailure } from './knowledge.cjs';
+import { knowledgeFailure, knowledgeStores } from './knowledge.cjs';
 import { KnowledgeDraft, KnowledgeWorkspaceId } from './knowledge-contracts.cjs';
 import type { KnowledgeSaveResult } from './pending-sends.cjs';
 import type { ToolMode } from './tool-mode.cjs';
-import { createOutbox, snapshotKnowledge, type Outbox, sweepOutboxes } from './outbox.cjs';
+import { createOutbox, type Outbox, sweepOutboxes } from './outbox.cjs';
 import { offerLlmCall, sendToolFor } from './llm-offer.cjs';
-import { KNOWLEDGE_SAVE_TOOL, KnowledgeScope } from './knowledge-contracts.cjs';
+import { KNOWLEDGE_SAVE_TOOL } from './knowledge-contracts.cjs';
 import type { Llm, LlmReadiness, RuntimeDiagnostic, SpawnPty, SpawnReply } from './types.cjs';
 export type { Pty, PtyOptions, RuntimeDiagnostic } from './types.cjs';
 export type { ProviderSupervisor } from './provider-client.cjs';
@@ -118,13 +118,15 @@ export async function createRuntime({
     directory.remove(event.sessionId);
     pending.discard(event.sessionId);
   });
-  // One knowledge store: the extension saves through the manager, the reply LLM reads through the gateway.
-  const knowledge = createKnowledgeStore({ profile });
+  // Knowledge lives in each working folder: a save goes to the folder its knowledge LLM runs in,
+  // and a reply LLM reads its own folder's through the gateway.
+  const knowledge = knowledgeStores();
+  const sessionFolder = (sessionId: string): string | null => manager.list().find(session => session.id === sessionId)?.cwd ?? null;
   const manager = createReplyManager({
     manager: base,
     toolMode,
     directory,
-    knowledge,
+    knowledgeAt: folder => knowledge.at(folder),
     userData: profile,
     checkLlm,
     defaultDirectory: defaultCwd,
@@ -155,23 +157,16 @@ export async function createRuntime({
     const workspaceId = KnowledgeWorkspaceId.safeParse(live.target.workspaceId);
     const draft = KnowledgeDraft.safeParse({provider:live.target.provider,workspaceId:workspaceId.success?workspaceId.data:null,text,...live.knowledge});
     if (!draft.success) return {ok:false,code:'INVALID_REQUEST'};
-    try { const {created} = await knowledge.save(draft.data); for (const entry of outboxes.values()) refreshKnowledge(entry); return {ok:true,created}; }
+    const folder = sessionFolder(sessionId);
+    if (!folder) return {ok:false,code:'NOT_FOUND'};
+    try { const {created} = await knowledge.at(folder).save(draft.data); return {ok:true,created}; }
     catch (error) { return {ok:false,code:knowledgeFailure(error).code}; }
   };
   const attachments = createAttachments({ newId: randomUUID });
   const pending = createPendingSends({ dispatch: confirmSend, emit: event => manager.publish(event), now, newId: randomUUID, attachments, beginWork: () => manager.beginUpdateWork(), saveKnowledge });
   // No-MCP mode: the LLM's outbox stands in for its MCP tools. The binding is claimed the same way
   // and resolved again for every file, so a revoked or ended reply hands nothing on.
-  const outboxes = new Map<string, { outbox: Outbox; scope: KnowledgeScope | null }>();
-  const knowledgeScope = (target: { provider: string; workspaceId: string }): KnowledgeScope | null => {
-    const scope = KnowledgeScope.safeParse({ provider: target.provider, workspaceId: target.workspaceId });
-    return scope.success ? scope.data : null;
-  };
-  const refreshKnowledge = (entry: { outbox: Outbox; scope: KnowledgeScope | null }) => {
-    if (!entry.scope) return;
-    try { snapshotKnowledge(entry.outbox.files.knowledgeDir, knowledge, entry.scope); }
-    catch (error) { console.error('[noscratch-runtime] knowledge copy', error instanceof Error ? error.message : String(error)); }
-  };
+  const outboxes = new Map<string, Outbox>();
   function openOutbox(binding: Parameters<NonNullable<Parameters<typeof createSessionManager>[0]['prepareReply']>>[0]) {
     const credential = replyBindings.claim(binding);
     const sessionId = binding.sessionId;
@@ -190,10 +185,8 @@ export async function createRuntime({
         });
       } });
     } catch (error) { credential.dispose(); throw error; }
-    const entry = { outbox, scope: knowledgeScope(binding.target) };
-    outboxes.set(sessionId, entry);
-    refreshKnowledge(entry);
-    return { outbox: outbox.files, dispose() { if (outboxes.get(sessionId) === entry) outboxes.delete(sessionId); outbox.dispose(); credential.dispose(); } };
+    outboxes.set(sessionId, outbox);
+    return { outbox: outbox.files, dispose() { if (outboxes.get(sessionId) === outbox) outboxes.delete(sessionId); outbox.dispose(); credential.dispose(); } };
   }
   const replyControl = createReplyControl({ manager, directory, pending, focusTab: tab => {
     if (!connectable(providers)) throw Object.assign(Error('Browser not ready'), {code:'NOT_READY'});
@@ -249,7 +242,7 @@ export async function createRuntime({
         if (stopping) throw Error('STOPPED');
         if (connectable(providers)) {
           const {createMcpGateway}=await import('./mcp-gateway.mjs');
-          gateway=await createMcpGateway({supervisor:providers,bindings:replyBindings,pending,attachments,replyFolder:sessionId=>manager.list().find(session=>session.id===sessionId)?.cwd??null,ledger:createOperationLedger({profile}),beginUpdateWork:()=>manager.beginUpdateWork(),knowledge,knowledgeSession:sessionId=>!!base.replyBinding(sessionId)?.knowledge,activity:(id,type)=>{void manager.recordActivity(id,type,now());}});
+          gateway=await createMcpGateway({supervisor:providers,bindings:replyBindings,pending,attachments,replyFolder:sessionFolder,ledger:createOperationLedger({profile}),beginUpdateWork:()=>manager.beginUpdateWork(),knowledge:folder=>knowledge.at(folder),knowledgeSession:sessionId=>!!base.replyBinding(sessionId)?.knowledge,activity:(id,type)=>{void manager.recordActivity(id,type,now());}});
         }
         if (stopping) throw Error('STOPPED');
         const status = await server.start();

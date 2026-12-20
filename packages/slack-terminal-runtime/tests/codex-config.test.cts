@@ -146,7 +146,7 @@ const {WebSocketServer}=require(${JSON.stringify(require.resolve('ws'))});const 
     { mode: 0o700 },
   );
   let tui: { args: string[]; options: PtyOptions } | undefined;
-  const outbox = { dir, send: path.join(dir, 'send.md'), attachments: path.join(dir, 'attachments.txt'), knowledge: path.join(dir, 'knowledge.md'), result: path.join(dir, 'result.json'), knowledgeDir: path.join(dir, 'knowledge') };
+  const outbox = { dir, send: path.join(dir, 'send.md'), attachments: path.join(dir, 'attachments.txt'), knowledge: path.join(dir, 'knowledge.md'), result: path.join(dir, 'result.json') };
   const child = spawnCodexProcess('draft', { codexPath: executable, cwd: dir, env: { ...definedEnv(), NOSCRATCH_MCP_TOKEN: 'leak' }, cols: 80, rows: 24, name: 'xterm', outbox }, (_file, args, options) => {
     tui = { args, options };
     return { write() {}, resize() {}, kill() {}, onData() {}, onExit() {} };
