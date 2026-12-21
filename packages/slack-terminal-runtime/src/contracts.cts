@@ -11,7 +11,8 @@ export const Command: z.ZodType<CommandValue> = z.discriminatedUnion("op", [
   z.strictObject({op:z.literal("reply-readiness"),...base,provider:Provider,llm:z.enum(["claude","codex"]).optional()}),
   z.strictObject({op:z.literal("reply-preferences"),...base,provider:Provider,preferences:Preferences.optional()}),
   z.strictObject({ op: z.literal("choose-directory"), ...base, requestId: id }),
-  z.strictObject({ op: z.literal("reply-start"), ...base, requestId: id, issuedAt: z.number().int().nonnegative(), captureId: id, context: ReplyContext }),
+  // explore "knowledge": the magnifier button; the LLM gets the working folder's knowledge folders and reads the code (findKnowledgeFolders).
+  z.strictObject({ op: z.literal("reply-start"), ...base, requestId: id, issuedAt: z.number().int().nonnegative(), captureId: id, context: ReplyContext, explore: z.literal("knowledge").optional() }),
   // A message's bookmark: starts an LLM that writes a knowledge entry with the user; saved only on 「保存」.
   z.strictObject({ op: z.literal("knowledge-start"), ...base, requestId: id, issuedAt: z.number().int().nonnegative(), captureId: id, context: ReplyContext, knowledge: KnowledgeStart }),
   z.strictObject({ op: z.literal("workspace-folder"), ...base, requestId: id, workspace: WorkspaceFolder, cwd: z.string().min(1).max(4096).optional() }),

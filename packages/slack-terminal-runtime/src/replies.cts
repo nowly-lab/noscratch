@@ -10,6 +10,7 @@ import {createSettings,providerFor,type Settings} from './settings.cjs';
 import {createReplyPreferences,defaultPreferences} from './reply-preferences.cjs';
 import { errorCode, errorMessage } from './errors.cjs';
 import { goneDirectory, resolveReplyFolder, usableDirectory } from './reply-folder.cjs';
+import { findKnowledgeFolders } from './knowledge-folders.cjs';
 import type { KnowledgeFolderList } from './knowledge-folders.cjs';
 import { OUTBOX_PLACEHOLDER, OUTBOX_SHELL_PLACEHOLDER } from './outbox.cjs';
 import type { ToolMode } from './tool-mode.cjs';
@@ -268,11 +269,13 @@ export function createReplyManager({ manager, userData, chooseDirectory, default
             return {ok:false,code:'TARGET_MISMATCH',message:'取得した返信先が選択されたメッセージと一致しません。再度開始してください。'};
           }
           const knowledgeStart = c.op === 'knowledge-start' ? c.knowledge : null;
+          // The magnifier button: list the working folder's knowledge folders for the LLM (bounded walk).
+          const explore = c.op === 'reply-start' && c.explore === 'knowledge' ? findKnowledgeFolders(dir) : undefined;
           const label = (replyContext.workspaceName || replyContext.workspaceId).slice(0,70);
           const started = await manager.createReplySession(clientId, {
             op:'create',appId:manager.appId,requestId:randomUUID(),cwd:dir,
-            title:knowledgeStart ? 'ナレッジ · '+label : (prefs.llm==='claude'?'Claude Code':'Codex')+' · '+label,
-            codexPrompt:knowledgeStart ? knowledgePrompt(replyContext,knowledgeStart.excerpt,toolMode) : replyPrompt(replyContext,prefs.roles.filter(r=>r.selected),toolMode),
+            title:knowledgeStart ? 'ナレッジ · '+label : (prefs.llm==='claude'?'Claude Code':'Codex')+(explore?' · ナレッジ探索':'')+' · '+label,
+            codexPrompt:knowledgeStart ? knowledgePrompt(replyContext,knowledgeStart.excerpt,toolMode) : replyPrompt(replyContext,prefs.roles.filter(r=>r.selected),toolMode,explore),
             replyLlm:prefs.llm,replyRoles:prefs.roles.filter(r=>r.selected),
           }, {target,credentialRef:capture.credentialRef,tabId:capture.tabId,
             ...(knowledgeStart ? {knowledge:{sourceUrl:knowledgeStart.sourceUrl,sourceTitle:knowledgeStart.sourceTitle}} : {})}, principal);

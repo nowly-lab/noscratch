@@ -67,7 +67,7 @@ export type Command = (
   | { op: "reply-readiness"; provider: ReplyProvider; llm?: Llm }
   | { op: "reply-preferences"; provider: ReplyProvider; preferences?: ReplyPreferences }
   | { op: "choose-directory"; requestId: string }
-  | { op: "reply-start"; requestId: string; issuedAt: number; captureId: string; context: ReplyContext }
+  | { op: "reply-start"; requestId: string; issuedAt: number; captureId: string; context: ReplyContext; explore?: "knowledge" }
   | { op: "knowledge-start"; requestId: string; issuedAt: number; captureId: string; context: ReplyContext; knowledge: KnowledgeStart }
   | { op: "workspace-folder"; requestId: string; cwd?: string; workspace: WorkspaceFolder }
   | { op: "create"; requestId: string; cwd: string; title: string; codexPrompt?: string; replyLlm?: Llm; replyRoles?: ReplyRole[] }
