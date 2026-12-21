@@ -805,8 +805,7 @@
           "symbol": "workspaceId",
           "role": "contract"
         }
-      ],
-      "changed": true
+      ]
     },
     {
       "term": "保存確認",
@@ -862,6 +861,26 @@
       "nodes": [
         "outbox-aggregate"
       ]
+    },
+    {
+      "term": "ナレッジを探す返信",
+      "meaning": "メッセージの虫めがねボタンから始める返信。作業フォルダーの中の knowledge という名前のフォルダーすべてとその下のファイルを Noscratch が一覧にして LLM に渡し、LLM はそれと質問に関係するコードを読み取り専用で読んでから返信案を作り、参考にしたファイルを案の下に挙げる。送信までの流れと固定先は普通の返信と同じ。",
+      "code": [
+        "explore",
+        "findKnowledgeFolders"
+      ],
+      "nodes": [
+        "explore-command",
+        "explore-scan-command"
+      ],
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/knowledge-folders.cts",
+          "symbol": "findKnowledgeFolders",
+          "role": "rule"
+        }
+      ],
+      "changed": true
     }
   ]
 }

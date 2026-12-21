@@ -353,3 +353,22 @@ test("knowledgePrompt asks for notes, saves only through knowledge__save and the
   // knowledge__save takes only text; the prompt asks for nothing the tool refuses.
   assert.ok(!prompt.includes("operationId"));
 });
+
+test("the explore reply lists the working folder's knowledge folders in the LLM prompt; the plain reply does not", async t => {
+  const f = fixture(t);
+  const manager = createReplyManager({ manager: f.base, userData: f.dir, chooseDirectory: noPicker });
+  assert.equal((await save(manager, f.base.appId, "T000001", f.a)).ok, true);
+  fs.mkdirSync(path.join(f.a, "knowledge", "own"), { recursive: true });
+  fs.writeFileSync(path.join(f.a, "knowledge", "own", "faq.md"), "faq");
+  fs.writeFileSync(path.join(f.a, "knowledge", ".gitignore"), "*\n");
+  const explore = sessionOf(await manager.request("browser", { op: "reply-start", ...operation(), appId: f.base.appId, context: context(), explore: "knowledge" }, "device"));
+  const prompt = String(f.spawned.at(-1)?.args.at(-1));
+  assert.ok(prompt.includes('"knowledge/own/faq.md"'), prompt.slice(0, 200));
+  assert.ok(prompt.includes("関係するコード"));
+  assert.match(explore.title, /^Codex · ナレッジ探索 · /);
+  const plain = sessionOf(await manager.request("browser", { op: "reply-start", ...operation(), appId: f.base.appId, context: context("T000001", "1720000009.000001") }, "device"));
+  assert.ok(!String(f.spawned.at(-1)?.args.at(-1)).includes("knowledge/own/faq.md"));
+  assert.match(plain.title, /^Codex · /);
+  assert.doesNotMatch(plain.title, /ナレッジ探索/);
+  assert.equal(codeOf(await manager.request("browser", { op: "reply-start", ...operation(), appId: f.base.appId, context: context("T000001", "1720000010.000001"), explore: "everything" }, "device")), "INVALID_REQUEST");
+});

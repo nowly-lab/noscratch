@@ -16,7 +16,7 @@ import type { CaptureState, Cta, InlinePanelController, InlinePanelDependencies,
   const failure=(message:unknown)=>message===undefined?Error():Error(String(message));
   const logical=(target:TargetLike,purpose?:Purpose)=>JSON.stringify([target.provider,target.workspaceId,target.channelId,target.threadTs,target.messageTs,...(purpose?[purpose]:[])]);
   const logicalOf=(target:TargetLike|null|undefined,purpose?:Purpose)=>target?logical(target,purpose):target;
-  const REPLY_LABEL='自分のLLMで安全に送信',KNOWLEDGE_LABEL='Noscratchのナレッジに保存（LLM と補足）';
+  const REPLY_LABEL='自分のLLMで安全に送信',EXPLORE_LABEL='ナレッジを探して自分のLLMで返信',KNOWLEDGE_LABEL='Noscratchのナレッジに保存（LLM と補足）';
   const KNOWLEDGE_TEXT_LIMIT=32000;
   // Icons are built as DOM nodes: pages with Trusted Types refuse innerHTML.
   const SVG='http://www.w3.org/2000/svg';
@@ -28,6 +28,8 @@ import type { CaptureState, Cta, InlinePanelController, InlinePanelDependencies,
   // A terminal window with a prompt, and a small sparkle for the LLM.
   const REPLY_ICON=['M3 6.5A2.5 2.5 0 0 1 5.5 4h8M21 12v5.5a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5v-11','M7 10l3 2.5L7 15','M12 15h4','M18.5 3v5M16 5.5h5'];
   const BOOKMARK_ICON=['M6.5 3.5h11v17l-5.5-4-5.5 4z'];
+  // A magnifier over lines of text: the reply that reads the knowledge folders and the code first.
+  const EXPLORE_ICON=['M10.5 4a6.5 6.5 0 1 0 0 13a6.5 6.5 0 0 0 0-13z','M15.5 15.5L20 20','M8 9h5M8 12h3.5'];
   const BUTTON_STYLE='display:inline-flex;align-items:center;gap:4px;font:12px system-ui;padding:3px 6px;margin:2px 4px;border:1px solid currentColor;border-radius:5px;background:transparent;color:inherit;cursor:pointer;white-space:nowrap;flex:none;align-self:flex-start';
   const pageKey=()=>location.pathname+location.hash;
   const UPGRADE='アプリで開くには、Noscratch アプリの更新が必要です。';
@@ -102,7 +104,8 @@ button:focus-visible{outline:2px solid #1d9bd1;outline-offset:2px;border-radius:
       const text=(selected||a.read(row)?.text||'').slice(0,KNOWLEDGE_TEXT_LIMIT);
       return /[\uD800-\uDBFF]$/.test(text)?text.slice(0,-1):text;
     }
-    async function open(row:Element,cta?:Cta,purpose?:Purpose){
+    // explore: the magnifier button. It is the message's reply (same slot), started with explore.
+    async function open(row:Element,cta?:Cta,purpose?:Purpose,explore=false){
       const a=adapter(),target=a?.identity(row,cta?.mode);if(!a||!target||!a.read(row))return;
       const excerpt=purpose?excerptOf(a,row):'';if(purpose&&!excerpt.trim())return;
       let card=cards.get(logical(target,purpose));
@@ -121,7 +124,7 @@ button:focus-visible{outline:2px solid #1d9bd1;outline-offset:2px;border-radius:
         const preparation=globalThis.noscratchReplyPreparation;if(!preparation)throw TypeError('Noscratchの表示部品が見つかりません。拡張を更新してページを再読み込みしてください。');
         const captured=await preparation.prepareReply({adapter:a,row,current:stillCurrent,send:signal,onState:value=>{if(stillCurrent()){card.capture=value;renderStatusChip(card);}},requestId,issuedAt,mode:cta?.mode});
         if(!stillCurrent())return;card.capture=captured;
-        const result=await signal({type:'inline:open',panelId:card.panelId,requestId:captured.id,issuedAt:captured.issuedAt,captureId:captured.captureId,context:captured.context,...(purpose?{knowledge:{excerpt}}:{})});
+        const result=await signal({type:'inline:open',panelId:card.panelId,requestId:captured.id,issuedAt:captured.issuedAt,captureId:captured.captureId,context:captured.context,...(purpose?{knowledge:{excerpt}}:{}),...(explore&&!purpose?{explore:true}:{})});
         const key=prop(result,'key');
         if(prop(result,'status')!=='ready'||typeof key!=='string')throw Error(String(prop(result,'message')||'LLMへの接続を確認できませんでした。Noscratchと拡張を更新して再度実行してください。'));
         // A late acknowledgement still records the started reply so its chip can come back.
@@ -139,13 +142,19 @@ button:focus-visible{outline:2px solid #1d9bd1;outline-offset:2px;border-radius:
       if(row.querySelector('[data-slack-codex-reply]')||ctas.some(cta=>!need().identity(row,cta?.mode)))continue;
       const host=need().ctaHost?.(row)??row;
       for(const cta of ctas)host.append(replyButton(row,cta));
-      host.append(knowledgeButton(row,ctas[0]));
+      host.append(exploreButton(row,ctas[0]),knowledgeButton(row,ctas[0]));
     }}
     // An icon; its name is for screen readers and the tooltip. X names each mode with a short word.
     function replyButton(row:Element,cta:Cta|undefined){
       const button=document.createElement('button'),label=cta?.label??REPLY_LABEL;button.type='button';button.setAttribute('data-slack-codex-reply','');button.setAttribute('aria-label',label);button.title=label;button.style.cssText=BUTTON_STYLE;button.append(icon(REPLY_ICON));
       if(cta){const word=document.createElement('span');word.textContent=cta.badge;button.append(word);}
       button.addEventListener('click',async event=>{if(!event.isTrusted)return;event.stopPropagation();await open(row,cta);});
+      return button;
+    }
+    // One per message (on X, the reply mode).
+    function exploreButton(row:Element,cta:Cta|undefined){
+      const button=document.createElement('button');button.type='button';button.setAttribute('data-noscratch-explore','');button.setAttribute('aria-label',EXPLORE_LABEL);button.title=EXPLORE_LABEL;button.style.cssText=BUTTON_STYLE;button.append(icon(EXPLORE_ICON));
+      button.addEventListener('click',async event=>{if(!event.isTrusted)return;event.stopPropagation();await open(row,cta,undefined,true);});
       return button;
     }
     // One per message. Pressing it must not clear the user's selection in the message.

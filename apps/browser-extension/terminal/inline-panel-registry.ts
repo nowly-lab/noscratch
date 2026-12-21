@@ -15,7 +15,7 @@ const Store=z.strictObject({version:z.literal(1),records:z.array(StoredRecord).m
 type SavedState=z.infer<typeof Store>;type RecordValue=z.infer<typeof StoredRecord>;type TargetValue=z.infer<typeof Target>;
 const Message=z.discriminatedUnion('type',[
  z.strictObject({type:z.literal('inline:list')}),
- z.strictObject({type:z.literal('inline:open'),panelId:z.string().uuid(),requestId:z.string().uuid(),issuedAt:z.number().int().nonnegative(),captureId:z.string().min(1),context:ReplyContext,knowledge:z.strictObject({excerpt:KnowledgeStart.shape.excerpt}).optional()}),
+ z.strictObject({type:z.literal('inline:open'),panelId:z.string().uuid(),requestId:z.string().uuid(),issuedAt:z.number().int().nonnegative(),captureId:z.string().min(1),context:ReplyContext,knowledge:z.strictObject({excerpt:KnowledgeStart.shape.excerpt}).optional(),explore:z.literal(true).optional()}),
  z.strictObject({type:z.literal('inline:reveal'),key:z.string().min(1).max(1000)}),
  z.strictObject({type:z.literal('inline:end'),key:z.string().min(1).max(1000)}),
 ]);
@@ -36,7 +36,7 @@ type Dependencies={
 };
 const RepliesMessage=z.discriminatedUnion('type',[z.strictObject({type:z.literal('replies:list')}),z.strictObject({type:z.literal('replies:focus'),key:z.string().min(1).max(1000)}),z.strictObject({type:z.literal('replies:reopen'),key:z.string().min(1).max(1000)})]);
 export type ReplyRow={key:string;provider:string;label:string;tab:'open'|'closed';canReopen:boolean;pending?:boolean;unconfirmed?:boolean;problem?:string};
-const REBIND_RUNTIME=[0,5,24],KNOWLEDGE_RUNTIME=[0,6,12];
+const REBIND_RUNTIME=[0,5,24],KNOWLEDGE_RUNTIME=[0,6,12],EXPLORE_RUNTIME=[0,6,15];
 const atLeast=(version:string|undefined,min:number[])=>{const v=version?.split('.').map(Number);if(!v||v.length!==3||v.some(n=>!Number.isSafeInteger(n)))return false;for(let i=0;i<3;i++){if(v[i]!==min[i])return v[i]>min[i];}return true;};
 const ADOPTION_MS=120000,RETRY_MS=2000,RECONCILE_MS=2000;
 // A reopened page may still be loading; these mean "not shown yet", not "different conversation".
@@ -154,6 +154,8 @@ export function createInlineRegistry(deps:Dependencies){
    }
    if(message.type==='inline:list')return [...records.values()].filter(r=>r.tabId===owner.tabId&&r.provider===page.provider&&(page.workspaceId===undefined||r.workspaceId===page.workspaceId)).filter(r=>!dead(r)).map(r=>{watch(r,owner);const {key,provider,workspaceId,channelId,threadTs,messageTs,sessionId,generation,purpose}=r;return {key,provider,workspaceId,channelId,threadTs,messageTs,sessionId,generation,...(purpose?{purpose}:{})};});
    if(message.type==='inline:open'){
+    // A bookmark's knowledge LLM and the explore reply are different starts; never both at once.
+    if(message.knowledge&&message.explore)fail('INVALID_REQUEST');
     const context=message.context,target=Target.parse({provider:context.provider||'slack',workspaceId:context.workspaceId,channelId:context.channelId,threadTs:context.threadTs,messageTs:context.messageTs});
     if(target.provider!==page.provider||(page.workspaceId!==undefined&&target.workspaceId!==page.workspaceId))fail('TARGET_MISMATCH');
     const purpose:Purpose=message.knowledge?'knowledge':undefined,key=keyFor(owner.tabId,target,purpose);let starting=starts.get(key);const shared=!!starting;
@@ -168,6 +170,10 @@ export function createInlineRegistry(deps:Dependencies){
        // The bookmark's source is the page it was pressed on; the runtime accepts only https URLs.
        if(!atLeast(c.bootstrap.runtimeVersion,KNOWLEDGE_RUNTIME))fail('UPGRADE_REQUIRED');
        result=await c.connection.request({op:'knowledge-start',...start,knowledge:{excerpt:message.knowledge.excerpt,sourceUrl:pageUrl,sourceTitle:(sender.tab?.title??'').slice(0,200)}});
+      }else if(message.explore){
+       // The magnifier: the message's reply, with the working folder's knowledge and code read first.
+       if(!atLeast(c.bootstrap.runtimeVersion,EXPLORE_RUNTIME))fail('UPGRADE_REQUIRED');
+       result=await c.connection.request({op:'reply-start',...start,explore:'knowledge'});
       }else result=await c.connection.request({op:'reply-start',...start});
       if(!result.ok)throw Error(result.code);
       const url=isReopenableUrl(pageUrl)?pageUrl:undefined,label=(purpose?'ナレッジ · ':'')+message.context.workspaceName;
