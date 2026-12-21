@@ -243,6 +243,6 @@ test('an app too old for the explore reply asks for an update and starts nothing
 });
 test('explore and a knowledge excerpt together are refused',async()=>{
  const h=fixture(),r=load().createInlineRegistry({...h.deps,bootstrap:runtimeAt('0.6.15')});
- await assert.rejects(async()=>{await r.handle({...knowledgeOpen(),explore:true},titled);});
+ await assert.rejects(async()=>{await r.handle({...knowledgeOpen(),explore:true},titled);},/INVALID_REQUEST/);
  assert.equal(h.commands.length,0);
 });

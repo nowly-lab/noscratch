@@ -53,7 +53,7 @@ test('stops at the limits and says the list is partial', t => {
   const wide = root(t, Object.fromEntries(Array.from({ length: 50 }, (_, i) => [`src/f${i}.ts`, ''])));
   assert.equal(findKnowledgeFolders(wide, { maxVisited: 5 }).truncated, true);
   const deep = root(t, { 'a/b/c/knowledge/d.md': 'd' });
-  assert.deepEqual(findKnowledgeFolders(deep, { maxDepth: 2 }), { folders: [], truncated: true });
+  assert.deepEqual(findKnowledgeFolders(deep, { maxDepth: 2 }), { folders: [], truncated: false });
   const many = root(t, { 'a/knowledge/1.md': '', 'b/knowledge/2.md': '' });
   assert.deepEqual(findKnowledgeFolders(many, { maxFolders: 1 }), { folders: [{ path: 'a/knowledge', files: ['a/knowledge/1.md'] }], truncated: true });
 });
@@ -70,4 +70,18 @@ test('no knowledge folder, or no readable root, gives an empty list', t => {
   const dir = root(t, { 'src/x.ts': '' });
   assert.deepEqual(findKnowledgeFolders(dir), { folders: [], truncated: false });
   assert.deepEqual(findKnowledgeFolders(path.join(dir, 'missing')), { folders: [], truncated: false });
+});
+
+test('a shallow knowledge folder is found before a large sibling folder uses up the walk', t => {
+  const dir = root(t, { 'knowledge/a.md': 'a', ...Object.fromEntries(Array.from({ length: 30 }, (_, i) => [`apps/gen/f${i}.ts`, ''])) });
+  const list = findKnowledgeFolders(dir, { maxVisited: 10 });
+  assert.deepEqual(list.folders, [{ path: 'knowledge', files: ['knowledge/a.md'] }]);
+  assert.equal(list.truncated, true);
+});
+
+test('a deep folder outside the knowledge folders does not mark the list partial', t => {
+  const dir = root(t, { 'knowledge/a.md': 'a', 'a/b/c/d/e.ts': '' });
+  assert.deepEqual(findKnowledgeFolders(dir, { maxDepth: 2 }), { folders: [{ path: 'knowledge', files: ['knowledge/a.md'] }], truncated: false });
+  const inside = root(t, { 'knowledge/x/y/z.md': 'z', 'knowledge/a.md': 'a' });
+  assert.deepEqual(findKnowledgeFolders(inside, { maxDepth: 2 }), { folders: [{ path: 'knowledge', files: ['knowledge/a.md'] }], truncated: true });
 });

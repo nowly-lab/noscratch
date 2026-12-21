@@ -4,6 +4,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { z } from 'zod';
 import { replyPrompt, knowledgePrompt } from '../src/replies.cjs';
+import { Command } from '../src/contracts.cjs';
 import { execFileSync } from 'node:child_process';
 import * as os from 'node:os';
 import { OUTBOX_PLACEHOLDER, OUTBOX_SHELL_PLACEHOLDER, createOutbox, fillOutboxPrompt, outboxShellLines, type OutboxBody } from '../src/outbox.cjs';
@@ -177,4 +178,25 @@ test('file names cannot break out of the list, and a long list is cut to fit the
   assert.ok(cut.length < 64000, String(cut.length));
   assert.ok(cut.includes('一部だけ'));
   assert.ok(cut.includes('-0.md') && !cut.includes('-499.md'));
+});
+
+test('a search stopped at its limit is not reported as no knowledge folder', () => {
+  const prompt = replyPrompt(contexts.slack, roles, 'mcp', { folders: [], truncated: true });
+  assert.ok(!prompt.includes('knowledge フォルダーは見つかりませんでした'));
+  assert.ok(prompt.includes('上限'));
+  assert.ok(prompt.includes('knowledge という名前のフォルダーを探して'));
+});
+
+test('a long conversation and a full list still fit the create command', () => {
+  const ts = '1720000000.000001';
+  const long = { ...contexts.slack, messages: Array.from({ length: 40 }, (_, i) => ({ ts: `${ts}${i}`, author: 'A', text: 'あ'.repeat(1000) })) };
+  const files = Array.from({ length: 500 }, (_, i) => `knowledge/${'長い名前'.repeat(20)}-${i}.md`);
+  for (const channel of ['mcp', 'files'] as const) {
+    const plain = replyPrompt(long, roles, channel);
+    assert.ok(plain.length > 40000, String(plain.length));
+    const prompt = replyPrompt(long, roles, channel, { folders: [{ path: 'knowledge', files }], truncated: false });
+    assert.ok(prompt.includes('-0.md'));
+    assert.ok(prompt.includes('一部だけ'));
+    assert.ok(Command.safeParse({ op: 'create', appId: 'app', requestId: 'r1', cwd: '/tmp', title: 'Claude Code · ナレッジ探索 · Acme', codexPrompt: prompt }).success, `${channel} ${prompt.length}`);
+  }
 });

@@ -307,7 +307,7 @@ type Connected = Awaited<ReturnType<typeof connect>>;
 // Sends one command and returns its response with every event that arrived before it.
 function requester(conn: Connected, appId: string) {
   let n = 0;
-  return async (command: Record<string, string | number | string[] | Record<string, string | null>>) => {
+  return async (command: Record<string, unknown>) => {
     const id = String(++n);
     conn.ws.send(seal({ type: "request", n, id, command: { appId, ...command } }, conn.key));
     const events: z.infer<typeof EventFrame>["event"][] = [];
@@ -474,6 +474,21 @@ test("extension-scoped device lists and stops only its own replies and keeps rep
     assert.notEqual(Coded.safeParse((await request({ op: "reply-readiness", provider: "slack" })).response).data?.code, "UNAUTHORIZED");
     assert.equal(Coded.parse((await request({ op: "stop", sessionId: plain.id, generation: plain.generation, requestId: "s1" })).response).code, "UNAUTHORIZED");
     assert.equal((await request({ op: "stop", sessionId: own.id, generation: own.generation, requestId: "s2" })).response.ok, true);
+    conn.ws.close();
+  } finally { await stack.close(); }
+});
+// The magnifier (0.6.15): an extension-scoped device may send reply-start with explore.
+test("an extension-scoped device may start an explore reply", async () => {
+  const stack = await replyStack();
+  try {
+    const { conn, request } = await extensionDevice(stack, "owner");
+    const ts = "1720000000.000001", context = { workspaceId: "T123456", workspaceName: "Acme", channelId: "C123456", messageTs: ts, threadTs: ts, messages: [{ ts, author: "A", text: "質問" }], completeness: "complete", note: "" };
+    const start = (requestId: string, extra: Record<string, unknown>) => request({ op: "reply-start", requestId, issuedAt: Date.now(), captureId: "missing-capture", context, ...extra });
+    const code = Coded.safeParse((await start("e1", { explore: "knowledge" })).response).data?.code;
+    assert.notEqual(code, "UNAUTHORIZED");
+    assert.notEqual(code, "INVALID_REQUEST");
+    // It reaches the same check (the unknown capture) as the plain reply.
+    assert.equal(code, Coded.safeParse((await start("e2", {})).response).data?.code);
     conn.ws.close();
   } finally { await stack.close(); }
 });

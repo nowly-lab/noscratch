@@ -24,29 +24,37 @@ export function findKnowledgeFolders(root: string, limits: Partial<KnowledgeFold
     catch { return []; }
   };
   const relative = (full: string) => path.relative(root, full).split(path.sep).join("/");
-  // Returns false once a limit stops the walk.
-  const walk = (dir: string, depth: number, folder: KnowledgeFolder | null): boolean => {
+  const visit = () => { if (++visited > max.maxVisited) { truncated = true; return false; } return true; };
+  // Everything inside one knowledge folder; false once a limit stops the whole walk. A level past
+  // maxDepth inside a knowledge folder leaves files out, so the list is marked partial.
+  const list = (dir: string, depth: number, folder: KnowledgeFolder): boolean => {
     for (const entry of entries(dir)) {
-      if (++visited > max.maxVisited) { truncated = true; return false; }
+      if (!visit()) return false;
       const full = path.join(dir, entry.name);
       if (entry.isFile()) {
-        if (!folder) continue;
         if (files >= max.maxFiles) { truncated = true; return false; }
         files++; folder.files.push(relative(full));
       } else if (entry.isDirectory()) {
         if (depth + 1 > max.maxDepth) { truncated = true; continue; }
-        let inner = folder;
-        if (!inner && isKnowledge(entry.name)) {
-          if (folders.length >= max.maxFolders) { truncated = true; return false; }
-          inner = { path: relative(full), files: [] };
-          folders.push(inner);
-        }
-        if (!walk(full, depth + 1, inner)) return false;
+        if (!list(full, depth + 1, folder)) return false;
       }
-      // Symbolic links and other entries are neither followed nor listed.
     }
     return true;
   };
-  walk(root, 0, null);
+  // Breadth first, so a shallow knowledge folder is found before a large sibling (a generated or
+  // vendored tree) uses up maxVisited. Folders past maxDepth outside knowledge are simply not searched.
+  const queue: { dir: string; depth: number }[] = [{ dir: root, depth: 0 }];
+  search: for (let next = queue.shift(); next; next = queue.shift()) {
+    for (const entry of entries(next.dir)) {
+      if (!visit()) break search;
+      if (!entry.isDirectory() || next.depth + 1 > max.maxDepth) continue;
+      const full = path.join(next.dir, entry.name);
+      if (!isKnowledge(entry.name)) { queue.push({ dir: full, depth: next.depth + 1 }); continue; }
+      if (folders.length >= max.maxFolders) { truncated = true; break search; }
+      const folder: KnowledgeFolder = { path: relative(full), files: [] };
+      folders.push(folder);
+      if (!list(full, next.depth + 1, folder)) break search;
+    }
+  }
   return { folders: folders.sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0), truncated };
 }
