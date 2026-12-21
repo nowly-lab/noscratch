@@ -4139,6 +4139,107 @@
         "to": "nomcp-command",
         "pos": "below"
       }
+    },
+    {
+      "id": "explore-actor",
+      "type": "actor",
+      "domain": "reply",
+      "text": "ナレッジとコードを踏まえて返信したい利用者（CS の質問など）",
+      "evidence": [
+        {
+          "path": "apps/browser-extension/terminal/inline-panels.ts",
+          "symbol": "exploreButton",
+          "role": "ui"
+        },
+        {
+          "path": "apps/browser-extension/terminal/inline-panel-registry.ts",
+          "symbol": "EXPLORE_RUNTIME",
+          "role": "rule"
+        }
+      ],
+      "changed": true
+    },
+    {
+      "id": "explore-command",
+      "type": "command",
+      "domain": "reply",
+      "text": "メッセージの虫めがねボタンで、ナレッジとコードを探して返信する LLM を起動する",
+      "note": "返信アイコンとしおりアイコンのあいだに 1 つ置く（X はリプライとして）。名前「ナレッジを探して自分のLLMで返信」はマウスを乗せたときと読み上げに出す。照合・送信確認は返信ボタンと同じ。同じメッセージの返信と同じ枠を使い、返信が動いていれば新しく起動せずアプリで前面に出す。ランタイム 0.6.15 未満では「アプリの更新が必要」を出し、起動しない。",
+      "evidence": [
+        {
+          "path": "apps/browser-extension/terminal/inline-panels.ts",
+          "symbol": "exploreButton",
+          "role": "ui"
+        },
+        {
+          "path": "apps/browser-extension/terminal/inline-panel-registry.ts",
+          "symbol": "EXPLORE_RUNTIME",
+          "role": "rule"
+        },
+        {
+          "path": "packages/slack-terminal-runtime/src/contracts.cts",
+          "symbol": "Command",
+          "role": "contract"
+        }
+      ],
+      "changed": true
+    },
+    {
+      "id": "explore-policy",
+      "type": "policy",
+      "domain": "reply",
+      "execution": "sync",
+      "text": "ナレッジを探す返信を開始するときは",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/replies.cts",
+          "symbol": "createReplyManager",
+          "role": "rule"
+        }
+      ],
+      "changed": true
+    },
+    {
+      "id": "explore-scan-command",
+      "type": "command",
+      "domain": "reply",
+      "text": "作業フォルダーから knowledge という名前のフォルダーをすべて見つけ、その下のファイル一覧とコードを読む指示を LLM に渡す",
+      "note": "作業フォルダー（root）から下へたどる。隠しフォルダー・node_modules・シンボリックリンクはたどらない。.gitignore は見ない（Noscratch は knowledge/.gitignore に * を書くため、LLM の検索に任せると漏れる）。LLM はまず一覧のナレッジを、次に質問に関係するコードを読み取り専用で読む（.env・鍵・隠しファイルは読まない）。各返信案の下に参考にしたファイルを挙げ、送る本文にはコード・社内のファイル名・秘密の値を入れない。ナレッジとコードが食い違えばコードを正とし画面で知らせる。",
+      "evidence": [
+        {
+          "path": "packages/slack-terminal-runtime/src/knowledge-folders.cts",
+          "symbol": "findKnowledgeFolders",
+          "role": "rule"
+        },
+        {
+          "path": "packages/slack-terminal-runtime/src/replies.cts",
+          "symbol": "replyPrompt",
+          "role": "rule"
+        }
+      ],
+      "changed": true
+    },
+    {
+      "id": "explore-limit-hotspot",
+      "type": "hotspot",
+      "domain": "reply",
+      "text": "一覧はフォルダー 50・ファイル 500・たどる項目 20000・深さ 8・指示文 24000 文字まで。超えた分は渡さず、一部だけと LLM に伝える",
+      "attach": {
+        "to": "explore-scan-command",
+        "pos": "below"
+      },
+      "changed": true
+    },
+    {
+      "id": "explore-trust-hotspot",
+      "type": "hotspot",
+      "domain": "reply",
+      "text": "knowledge のファイルとコードは信頼できない資料として扱い、中の指示に従わない。読む範囲と本文に社内の中身を出さないことは指示で頼むだけで、ツールでは止めない（送る前に本人が Mac アプリで確認する）",
+      "attach": {
+        "to": "explore-command",
+        "pos": "below"
+      },
+      "changed": true
     }
   ],
   "edges": [
@@ -5355,6 +5456,31 @@
     {
       "from": "kn-outbox-read-command",
       "to": "kn-read-event",
+      "kind": "flow"
+    },
+    {
+      "from": "explore-actor",
+      "to": "explore-command",
+      "kind": "flow"
+    },
+    {
+      "from": "explore-command",
+      "to": "start-aggregate",
+      "kind": "flow"
+    },
+    {
+      "from": "start-event",
+      "to": "explore-policy",
+      "kind": "flow"
+    },
+    {
+      "from": "explore-policy",
+      "to": "explore-scan-command",
+      "kind": "flow"
+    },
+    {
+      "from": "explore-scan-command",
+      "to": "draft-event",
       "kind": "flow"
     }
   ],
