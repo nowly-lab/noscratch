@@ -101,7 +101,7 @@ export function exploreInstructions(list: KnowledgeFolderList, budget = EXPLORE_
   if (folders.length === 0) return truncated
     ? `${EXPLORE_STEPS}作業フォルダーの検索が上限で止まったため、knowledge フォルダーの一覧を作れませんでした。作業フォルダーで knowledge という名前のフォルダーを探してから読んでください（git の無視設定で検索に出ないことがあります）。`
     : `${EXPLORE_STEPS}作業フォルダーの中に knowledge フォルダーは見つかりませんでした。コードだけを参考にしてください。`;
-  return `${EXPLORE_STEPS}作業フォルダーの knowledge フォルダーとファイルの一覧（作業フォルダーからの相対パス、JSON）: ${JSON.stringify(folders)}${truncated ? '一覧は上限に達したため一部だけです。足りなければ同じ knowledge フォルダーの中を探してください。' : ''}`;
+  return `${EXPLORE_STEPS}作業フォルダーの knowledge フォルダーとファイルの一覧（作業フォルダーからの相対パス、JSON）: ${JSON.stringify(folders)}${truncated ? '一覧は上限に達したため一部だけです。ほかの場所にも knowledge フォルダーやファイルがあるかもしれないので、足りなければ作業フォルダーの中を探してください（git の無視設定で検索に出ないことがあります）。' : ''}`;
 }
 // Builds the prompt with the explore text sized to what the rest of the prompt leaves.
 function withExplore(build: (knowledge: string) => string, list: KnowledgeFolderList): string {
