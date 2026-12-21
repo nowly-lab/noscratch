@@ -6,7 +6,7 @@ import { contentScriptSource } from '../../browser-extension/terminal/content-sc
 import { callable, globalValue, instance, shape, toCallable } from './helpers/typed-loaders-a.cjs';
 // Messages sent by the status chip content script, the controller it exposes and its card states
 // are validated where these tests read them.
-const Message=z.object({type:z.string(),panelId:z.unknown().optional(),key:z.unknown().optional(),context:z.object({messageTs:z.unknown().optional()}).optional(),knowledge:z.object({excerpt:z.string()}).optional()});
+const Message=z.object({type:z.string(),panelId:z.unknown().optional(),key:z.unknown().optional(),context:z.object({messageTs:z.unknown().optional()}).optional(),knowledge:z.object({excerpt:z.string()}).optional(),explore:z.boolean().optional()});
 type Message=z.infer<typeof Message>;
 const messageTs=(m:Message)=>shape(z.object({messageTs:z.unknown().optional()}),m.context).messageTs;
 const Panels=z.object({create:callable});
@@ -136,4 +136,26 @@ test('a long selection with emoji is cut to the runtime limit without splitting 
 });
 test('a forged bookmark click starts nothing',async t=>{
  const h=await fixture(t);h.element(h.bookmark(h.a)).click();await new Promise(r=>setImmediate(r));assert.equal(h.calls.filter(m=>m.type==='inline:open').length,0);
+});
+
+test('each message has one explore button between the reply and the bookmark, named for screen readers',async t=>{
+ const h=await fixture(t);
+ for(const row of [h.a,h.b]){
+  assert.equal(row.querySelectorAll('[data-noscratch-explore]').length,1);
+  const button=instance(row.querySelector('[data-noscratch-explore]'),h.w.Element);
+  assert.equal(button.textContent,'');assert.equal(button.getAttribute('aria-label'),'ナレッジを探して自分のLLMで返信');assert.equal(button.getAttribute('title'),'ナレッジを探して自分のLLMで返信');assert.ok(button.querySelector('svg'));
+  const order=[...row.querySelectorAll('[data-slack-codex-reply],[data-noscratch-explore],[data-noscratch-knowledge]')].map(b=>b.hasAttribute('data-slack-codex-reply')?'reply':b.hasAttribute('data-noscratch-explore')?'explore':'bookmark');
+  assert.deepEqual(order,['reply','explore','bookmark']);
+ }
+ await h.c.reconcile();assert.equal(h.a.querySelectorAll('[data-noscratch-explore]').length,1,'decorating again adds no second explore button');
+});
+test('the explore button starts the message reply with explore, and a running reply is brought forward instead',async t=>{
+ const h=await fixture(t);
+ const explore=(row:typeof h.a)=>row.querySelector('[data-noscratch-explore]');
+ await h.click(explore(h.a));
+ const opens=h.calls.filter(m=>m.type==='inline:open');assert.equal(opens.length,1);assert.equal(opens[0]?.explore,true);assert.equal(opens[0]?.knowledge,undefined);
+ assert.equal(h.a.querySelectorAll('[data-noscratch-inline]').length,1);
+ await h.click(h.reply(h.a));await h.click(explore(h.a));
+ assert.equal(h.calls.filter(m=>m.type==='inline:open').length,1,'the explore reply shares the message reply slot');
+ assert.equal(h.calls.filter(m=>m.type==='inline:reveal').length,2);
 });

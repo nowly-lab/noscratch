@@ -225,3 +225,24 @@ test('an app too old for knowledge-start asks for an update and starts nothing',
  await assert.rejects(async()=>{await r.handle(knowledgeOpen(),titled);},/UPGRADE_REQUIRED/);
  assert.equal(h.commands.some(c=>c.op==='knowledge-start'),false);
 });
+
+const exploreOpen=()=>({...open(),explore:true});
+const runtimeAt=(version:string)=>async()=>({runtimeVersion:version,instanceId:'runtime',endpoint:'ws://127.0.0.1:123/terminal',publicKey:'key',deviceToken:'private-device-token'});
+test('the explore button starts reply-start with explore and uses the message reply key',async()=>{
+ const h=fixture(),raw:Record<string,unknown>[]=[];const original=h.connection.request;h.connection.request=async c=>{raw.push(z.record(z.string(),z.unknown()).parse(c));return original.call(h.connection,c);};
+ const explored=shape(Opened,await load().createInlineRegistry({...h.deps,bootstrap:runtimeAt('0.6.15')}).handle(exploreOpen(),titled));
+ assert.equal(explored.status,'ready');
+ const started=raw.filter(c=>c.op==='reply-start');assert.equal(started.length,1);assert.equal(started[0]?.explore,'knowledge');
+ const fresh=fixture(),plain=shape(Opened,await load().createInlineRegistry({...fresh.deps,bootstrap:runtimeAt('0.6.15')}).handle(open(),titled));
+ assert.equal(explored.key,plain.key,'the explore reply and the plain reply share one slot per message');
+});
+test('an app too old for the explore reply asks for an update and starts nothing',async()=>{
+ const h=fixture(),r=load().createInlineRegistry({...h.deps,bootstrap:runtimeAt('0.6.14')});
+ await assert.rejects(async()=>{await r.handle(exploreOpen(),titled);},/UPGRADE_REQUIRED/);
+ assert.equal(h.commands.filter(c=>c.op==='reply-start').length,0);
+});
+test('explore and a knowledge excerpt together are refused',async()=>{
+ const h=fixture(),r=load().createInlineRegistry({...h.deps,bootstrap:runtimeAt('0.6.15')});
+ await assert.rejects(async()=>{await r.handle({...knowledgeOpen(),explore:true},titled);});
+ assert.equal(h.commands.length,0);
+});
